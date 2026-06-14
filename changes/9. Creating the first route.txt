@@ -1,0 +1,235 @@
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+deleted file mode 100644
+index 7785235..0000000
+--- a/client/src/App.tsx
++++ /dev/null
+@@ -1,73 +0,0 @@
+-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+-import { httpBatchLink } from "@trpc/react-query";
+-import { useState } from "react";
+-
+-import { ExperienceList } from "./features/experiences/components/ExperienceList";
+-import { InfiniteScroll } from "./features/shared/components/InfiniteScroll";
+-import Navbar from "./features/shared/components/Navbar";
+-import { ThemeProvider } from "./features/shared/components/ThemeProvider";
+-import { Toaster } from "./features/shared/components/ui/Toaster";
+-import { env } from "./lib/utils/env";
+-import { trpc } from "./router";
+-
+-export function App() {
+-  const [queryClient] = useState(() => new QueryClient());
+-  const [trpcClient] = useState(() =>
+-    trpc.createClient({
+-      links: [
+-        httpBatchLink({
+-          url: env.VITE_SERVER_BASE_URL,
+-        }),
+-      ],
+-    }),
+-  );
+-
+-  return (
+-    <trpc.Provider client={trpcClient} queryClient={queryClient}>
+-      <QueryClientProvider client={queryClient}>
+-        <ThemeProvider defaultTheme="dark">
+-          <Toaster />
+-          <div className="flex justify-center gap-8 pb-8">
+-            <Navbar />
+-            <div className="min-h-screen w-full max-w-2xl">
+-              <header className="mb-4 border-b border-neutral-200 p-4 dark:border-neutral-800">
+-                <h1 className="text-center text-xl font-bold">
+-                  Advanced Patterns React
+-                </h1>
+-                <p className="text-center text-sm text-neutral-500">
+-                  <b>
+-                    <span className="dark:text-primary-500">Cosden</span>{" "}
+-                    Solutions
+-                  </b>
+-                </p>
+-              </header>
+-              <Index />
+-            </div>
+-          </div>
+-        </ThemeProvider>
+-      </QueryClientProvider>
+-    </trpc.Provider>
+-  );
+-}
+-
+-function Index() {
+-  const experiencesQuery = trpc.experiences.feed.useInfiniteQuery(
+-    {},
+-    {
+-      getNextPageParam: (lastPage) => lastPage.nextCursor,
+-    },
+-  );
+-
+-  return (
+-    <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
+-      <ExperienceList
+-        experiences={
+-          experiencesQuery.data?.pages.flatMap((page) => page.experiences) ?? []
+-        }
+-        isLoading={
+-          experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
+-        }
+-      />
+-    </InfiniteScroll>
+-  );
+-}
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index 1fbe142..adbf7cc 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,8 +1,26 @@
++import { Home } from "lucide-react";
++
+ import { ThemeToggle } from "./ThemeToggle";
++import Link from "./ui/Link";
+ 
+ export default function Navigation() {
++  const navLinkClassName =
++    "rounded-lg p-2 text-lg hover:bg-neutral-100 dark:hover:bg-neutral-800";
++
++  const activeNavLinkClassName = "bg-neutral-100 dark:bg-neutral-800";
++
+   return (
+     <nav className="flex w-64 flex-col gap-4 pt-8">
++      <Link
++        to="/"
++        variant="ghost"
++        className={navLinkClassName}
++        activeProps={{ className: activeNavLinkClassName }}
++      >
++        <Home className="h-6 w-6" />
++        Home
++      </Link>
++
+       <ThemeToggle />
+     </nav>
+   );
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 78c6944..5e68293 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -11,37 +11,61 @@
+ // Import Routes
+ 
+ import { Route as rootRoute } from './routes/__root'
++import { Route as IndexImport } from './routes/index'
+ 
+ // Create/Update Routes
+ 
++const IndexRoute = IndexImport.update({
++  id: '/',
++  path: '/',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ // Populate the FileRoutesByPath interface
+ 
+ declare module '@tanstack/react-router' {
+-  interface FileRoutesByPath {}
++  interface FileRoutesByPath {
++    '/': {
++      id: '/'
++      path: '/'
++      fullPath: '/'
++      preLoaderRoute: typeof IndexImport
++      parentRoute: typeof rootRoute
++    }
++  }
+ }
+ 
+ // Create and export the route tree
+ 
+-export interface FileRoutesByFullPath {}
++export interface FileRoutesByFullPath {
++  '/': typeof IndexRoute
++}
+ 
+-export interface FileRoutesByTo {}
++export interface FileRoutesByTo {
++  '/': typeof IndexRoute
++}
+ 
+ export interface FileRoutesById {
+   __root__: typeof rootRoute
++  '/': typeof IndexRoute
+ }
+ 
+ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+-  fullPaths: never
++  fullPaths: '/'
+   fileRoutesByTo: FileRoutesByTo
+-  to: never
+-  id: '__root__'
++  to: '/'
++  id: '__root__' | '/'
+   fileRoutesById: FileRoutesById
+ }
+ 
+-export interface RootRouteChildren {}
++export interface RootRouteChildren {
++  IndexRoute: typeof IndexRoute
++}
+ 
+-const rootRouteChildren: RootRouteChildren = {}
++const rootRouteChildren: RootRouteChildren = {
++  IndexRoute: IndexRoute,
++}
+ 
+ export const routeTree = rootRoute
+   ._addFileChildren(rootRouteChildren)
+@@ -52,7 +76,12 @@ export const routeTree = rootRoute
+   "routes": {
+     "__root__": {
+       "filePath": "__root.tsx",
+-      "children": []
++      "children": [
++        "/"
++      ]
++    },
++    "/": {
++      "filePath": "index.tsx"
+     }
+   }
+ }
+diff --git a/client/src/routes/index.tsx b/client/src/routes/index.tsx
+new file mode 100644
+index 0000000..aedf70e
+--- /dev/null
++++ b/client/src/routes/index.tsx
+@@ -0,0 +1,31 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { ExperienceList } from "@/features/experiences/components/ExperienceList";
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { trpc } from "@/router";
++
++export const Route = createFileRoute("/")({
++  component: Index,
++});
++
++function Index() {
++  const experiencesQuery = trpc.experiences.feed.useInfiniteQuery(
++    {},
++    {
++      getNextPageParam: (lastPage) => lastPage.nextCursor,
++    },
++  );
++
++  return (
++    <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
++      <ExperienceList
++        experiences={
++          experiencesQuery.data?.pages.flatMap((page) => page.experiences) ?? []
++        }
++        isLoading={
++          experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
++        }
++      />
++    </InfiniteScroll>
++  );
++}

@@ -1,0 +1,160 @@
+diff --git a/client/src/features/comments/components/CommentCreateForm.tsx b/client/src/features/comments/components/CommentCreateForm.tsx
+new file mode 100644
+index 0000000..be1d855
+--- /dev/null
++++ b/client/src/features/comments/components/CommentCreateForm.tsx
+@@ -0,0 +1,88 @@
++import { Experience } from "@advanced-react/server/database/schema";
++import { commentValidationSchema } from "@advanced-react/shared/schema/comment";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { useForm } from "react-hook-form";
++import { z } from "zod";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import { TextArea } from "@/features/shared/components/ui/TextArea";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { trpc } from "@/trpc";
++
++type CommentCreateFormData = z.infer<typeof commentValidationSchema>;
++
++type CommentCreateFormProps = {
++  experienceId: Experience["id"];
++};
++
++export function CommentCreateForm({ experienceId }: CommentCreateFormProps) {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const form = useForm<CommentCreateFormData>({
++    resolver: zodResolver(commentValidationSchema),
++    defaultValues: {
++      content: "",
++    },
++  });
++
++  const addCommentMutation = trpc.comments.add.useMutation({
++    onSuccess: async ({ experienceId }) => {
++      await Promise.all([
++        utils.comments.byExperienceId.invalidate({
++          experienceId,
++        }),
++        utils.experiences.feed.invalidate({}),
++      ]);
++
++      form.reset();
++
++      toast({
++        title: "Comment added successfully",
++      });
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to add comment",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const handleSubmit = form.handleSubmit((data) => {
++    addCommentMutation.mutate({
++      content: data.content,
++      experienceId,
++    });
++  });
++
++  return (
++    <Form {...form}>
++      <form onSubmit={handleSubmit} className="space-y-4">
++        <FormField
++          control={form.control}
++          name="content"
++          render={({ field }) => (
++            <FormItem>
++              <FormControl>
++                <TextArea {...field} placeholder="Add a comment..." />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++        <Button type="submit" disabled={addCommentMutation.isPending}>
++          Add Comment
++        </Button>
++      </form>
++    </Form>
++  );
++}
+diff --git a/client/src/features/comments/components/CommentsSection.tsx b/client/src/features/comments/components/CommentsSection.tsx
+index 52c0c13..4911615 100644
+--- a/client/src/features/comments/components/CommentsSection.tsx
++++ b/client/src/features/comments/components/CommentsSection.tsx
+@@ -2,6 +2,7 @@ import { Experience } from "@advanced-react/server/features/experience/models";
+ 
+ import { trpc } from "@/trpc";
+ 
++import { CommentCreateForm } from "./CommentCreateForm";
+ import CommentList from "./CommentList";
+ 
+ type CommentsSectionProps = {
+@@ -28,6 +29,8 @@ export function CommentsSection({
+     <div className="space-y-4">
+       <h3 className="font-semibold">Comments ({commentsCount})</h3>
+ 
++      <CommentCreateForm experienceId={experienceId} />
++
+       <CommentList
+         comments={commentsQuery.data ?? []}
+         isLoading={commentsQuery.isLoading}
+diff --git a/server/features/comment/router.ts b/server/features/comment/router.ts
+index 74bda0d..c367c25 100644
+--- a/server/features/comment/router.ts
++++ b/server/features/comment/router.ts
+@@ -78,7 +78,7 @@ export const commentRouter = router({
+       }));
+     }),
+ 
+-  add: protectedProcedure
++  add: publicProcedure
+     .input(
+       z.object({
+         experienceId: experienceSelectSchema.shape.id,
+@@ -86,6 +86,9 @@ export const commentRouter = router({
+       }),
+     )
+     .mutation(async ({ ctx, input }) => {
++      // TODO: Remove this once we have a real user
++      const userId = 1;
++
+       const now = new Date().toISOString();
+ 
+       const experience = await db.query.experiencesTable.findFirst({
+@@ -104,18 +107,18 @@ export const commentRouter = router({
+         .values({
+           experienceId: input.experienceId,
+           content: input.content,
+-          userId: ctx.user.id,
++          userId,
+           createdAt: now,
+           updatedAt: now,
+         })
+         .returning();
+ 
+-      if (experience.userId !== ctx.user.id) {
++      if (experience.userId !== userId) {
+         await db.insert(notificationsTable).values({
+           type: "user_commented_experience",
+           commentId: comment[0].id,
+           experienceId: input.experienceId,
+-          fromUserId: ctx.user.id,
++          fromUserId: userId,
+           userId: experience.userId,
+           createdAt: now,
+         });

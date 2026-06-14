@@ -1,0 +1,382 @@
+diff --git a/client/src/features/auth/components/LoginForm.tsx b/client/src/features/auth/components/LoginForm.tsx
+new file mode 100644
+index 0000000..946c6e3
+--- /dev/null
++++ b/client/src/features/auth/components/LoginForm.tsx
+@@ -0,0 +1,100 @@
++import { userCredentialsSchema } from "@advanced-react/shared/schema/auth";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { useForm } from "react-hook-form";
++import { z } from "zod";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormLabel,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import Input from "@/features/shared/components/ui/Input";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { router, trpc } from "@/router";
++
++const loginCredentialsSchema = userCredentialsSchema.omit({
++  name: true,
++});
++
++type LoginFormData = z.infer<typeof loginCredentialsSchema>;
++
++export function LoginForm() {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const form = useForm<LoginFormData>({
++    resolver: zodResolver(loginCredentialsSchema),
++    defaultValues: {
++      email: "",
++      password: "",
++    },
++  });
++
++  const loginMutation = trpc.auth.login.useMutation({
++    onSuccess: async () => {
++      await utils.auth.currentUser.invalidate();
++
++      router.navigate({ to: "/" });
++
++      toast({
++        title: "Logged in",
++        description: "You have been logged in",
++      });
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to login",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const handleSubmit = form.handleSubmit((data) => {
++    loginMutation.mutate(data);
++  });
++
++  return (
++    <Form {...form}>
++      <form onSubmit={handleSubmit} className="space-y-4">
++        <FormField
++          control={form.control}
++          name="email"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Email</FormLabel>
++              <FormControl>
++                <Input {...field} type="email" placeholder="dev@example.com" />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++        <FormField
++          control={form.control}
++          name="password"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Password</FormLabel>
++              <FormControl>
++                <Input {...field} type="password" placeholder="********" />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++        <Button
++          type="submit"
++          className="w-full"
++          disabled={loginMutation.isPending}
++        >
++          {loginMutation.isPending ? "Logging in..." : "Login"}
++        </Button>
++      </form>
++    </Form>
++  );
++}
+diff --git a/client/src/features/auth/hooks/useCurrentUser.ts b/client/src/features/auth/hooks/useCurrentUser.ts
+new file mode 100644
+index 0000000..4cbcc25
+--- /dev/null
++++ b/client/src/features/auth/hooks/useCurrentUser.ts
+@@ -0,0 +1,10 @@
++import { trpc } from "@/router";
++
++export function useCurrentUser() {
++  const currentUserQuery = trpc.auth.currentUser.useQuery();
++
++  return {
++    accessToken: currentUserQuery.data?.accessToken,
++    currentUser: currentUserQuery.data?.currentUser,
++  };
++}
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index 25dccb3..6711d5d 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,9 +1,13 @@
+-import { Home, Search } from "lucide-react";
++import { Home, Search, User } from "lucide-react";
++
++import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ 
+ import { ThemeToggle } from "./ThemeToggle";
+ import Link from "./ui/Link";
+ 
+ export default function Navigation() {
++  const { currentUser } = useCurrentUser();
++
+   const navLinkClassName =
+     "rounded-lg p-2 text-lg hover:bg-neutral-100 dark:hover:bg-neutral-800";
+ 
+@@ -31,6 +35,20 @@ export default function Navigation() {
+         Search
+       </Link>
+ 
++      {currentUser ? (
++        <div>Signed In</div>
++      ) : (
++        <Link
++          to="/login"
++          variant="ghost"
++          className={navLinkClassName}
++          activeProps={{ className: activeNavLinkClassName }}
++        >
++          <User className="h-6 w-6" />
++          Sign in
++        </Link>
++      )}
++
+       <ThemeToggle />
+     </nav>
+   );
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index b332608..41d50b2 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -12,6 +12,7 @@
+ 
+ import { Route as rootRoute } from './routes/__root'
+ import { Route as SearchImport } from './routes/search'
++import { Route as LoginImport } from './routes/login'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as UsersUserIdImport } from './routes/users/$userId'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+@@ -24,6 +25,12 @@ const SearchRoute = SearchImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const LoginRoute = LoginImport.update({
++  id: '/login',
++  path: '/login',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const IndexRoute = IndexImport.update({
+   id: '/',
+   path: '/',
+@@ -54,6 +61,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof IndexImport
+       parentRoute: typeof rootRoute
+     }
++    '/login': {
++      id: '/login'
++      path: '/login'
++      fullPath: '/login'
++      preLoaderRoute: typeof LoginImport
++      parentRoute: typeof rootRoute
++    }
+     '/search': {
+       id: '/search'
+       path: '/search'
+@@ -82,6 +96,7 @@ declare module '@tanstack/react-router' {
+ 
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
++  '/login': typeof LoginRoute
+   '/search': typeof SearchRoute
+   '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+@@ -89,6 +104,7 @@ export interface FileRoutesByFullPath {
+ 
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
++  '/login': typeof LoginRoute
+   '/search': typeof SearchRoute
+   '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+@@ -97,6 +113,7 @@ export interface FileRoutesByTo {
+ export interface FileRoutesById {
+   __root__: typeof rootRoute
+   '/': typeof IndexRoute
++  '/login': typeof LoginRoute
+   '/search': typeof SearchRoute
+   '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
+@@ -104,12 +121,23 @@ export interface FileRoutesById {
+ 
+ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+-  fullPaths: '/' | '/search' | '/users/$userId' | '/experiences/$experienceId'
++  fullPaths:
++    | '/'
++    | '/login'
++    | '/search'
++    | '/users/$userId'
++    | '/experiences/$experienceId'
+   fileRoutesByTo: FileRoutesByTo
+-  to: '/' | '/search' | '/users/$userId' | '/experiences/$experienceId'
++  to:
++    | '/'
++    | '/login'
++    | '/search'
++    | '/users/$userId'
++    | '/experiences/$experienceId'
+   id:
+     | '__root__'
+     | '/'
++    | '/login'
+     | '/search'
+     | '/users/$userId'
+     | '/experiences/$experienceId/'
+@@ -118,6 +146,7 @@ export interface FileRouteTypes {
+ 
+ export interface RootRouteChildren {
+   IndexRoute: typeof IndexRoute
++  LoginRoute: typeof LoginRoute
+   SearchRoute: typeof SearchRoute
+   UsersUserIdRoute: typeof UsersUserIdRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
+@@ -125,6 +154,7 @@ export interface RootRouteChildren {
+ 
+ const rootRouteChildren: RootRouteChildren = {
+   IndexRoute: IndexRoute,
++  LoginRoute: LoginRoute,
+   SearchRoute: SearchRoute,
+   UsersUserIdRoute: UsersUserIdRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
+@@ -141,6 +171,7 @@ export const routeTree = rootRoute
+       "filePath": "__root.tsx",
+       "children": [
+         "/",
++        "/login",
+         "/search",
+         "/users/$userId",
+         "/experiences/$experienceId/"
+@@ -149,6 +180,9 @@ export const routeTree = rootRoute
+     "/": {
+       "filePath": "index.tsx"
+     },
++    "/login": {
++      "filePath": "login.tsx"
++    },
+     "/search": {
+       "filePath": "search.tsx"
+     },
+diff --git a/client/src/router.tsx b/client/src/router.tsx
+index 964acbb..7aa3810 100644
+--- a/client/src/router.tsx
++++ b/client/src/router.tsx
+@@ -4,9 +4,12 @@ import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+ import {
+   createTRPCQueryUtils,
+   createTRPCReact,
++  getQueryKey,
+   httpBatchLink,
+   TRPCClientError,
++  TRPCLink,
+ } from "@trpc/react-query";
++import { observable } from "@trpc/server/observable";
+ 
+ import { ErrorComponent } from "./features/shared/components/ErrorComponent";
+ import { NotFoundComponent } from "./features/shared/components/NotFoundComponent";
+@@ -18,10 +21,55 @@ export const queryClient = new QueryClient();
+ 
+ export const trpc = createTRPCReact<AppRouter>();
+ 
++const customLink: TRPCLink<AppRouter> = () => {
++  return ({ next, op }) => {
++    return observable((observer) => {
++      const unsubscribe = next(op).subscribe({
++        next(value) {
++          observer.next(value);
++        },
++
++        error(err) {
++          if (err?.data?.code === "UNAUTHORIZED") {
++            router.navigate({ to: "/login" });
++          }
++
++          observer.error(err);
++        },
++
++        complete() {
++          observer.complete();
++        },
++      });
++
++      return unsubscribe;
++    });
++  };
++};
++
++function getHeaders() {
++  const queryKey = getQueryKey(trpc.auth.currentUser);
++  const token = queryClient.getQueryData<{ accessToken: string }>(
++    queryKey,
++  )?.accessToken;
++
++  return {
++    Authorization: token ? `Bearer ${token}` : undefined,
++  };
++}
++
+ export const trpcClient = trpc.createClient({
+   links: [
++    customLink,
+     httpBatchLink({
+       url: env.VITE_SERVER_BASE_URL,
++      fetch(url, options) {
++        return fetch(url, {
++          ...options,
++          credentials: "include",
++        });
++      },
++      headers: getHeaders(),
+     }),
+   ],
+ });
+diff --git a/client/src/routes/login.tsx b/client/src/routes/login.tsx
+new file mode 100644
+index 0000000..0ab0c40
+--- /dev/null
++++ b/client/src/routes/login.tsx
+@@ -0,0 +1,18 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { LoginForm } from "@/features/auth/components/LoginForm";
++import Card from "@/features/shared/components/ui/Card";
++
++export const Route = createFileRoute("/login")({
++  component: LoginPage,
++});
++
++function LoginPage() {
++  return (
++    <main>
++      <Card>
++        <LoginForm />
++      </Card>
++    </main>
++  );
++}

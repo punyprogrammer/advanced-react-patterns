@@ -1,0 +1,278 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+index cfd22ca..8461ef4 100644
+--- a/client/src/features/comments/components/CommentCard.tsx
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -10,6 +10,7 @@ import {
+   DialogTitle,
+   DialogTrigger,
+ } from "@/features/shared/components/ui/Dialog";
++import Link from "@/features/shared/components/ui/Link";
+ import { useToast } from "@/features/shared/hooks/useToast";
+ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { trpc } from "@/router";
+@@ -42,7 +43,9 @@ type CommentCardHeaderProps = Pick<CommentCardProps, "comment">;
+ function CommentCardHeader({ comment }: CommentCardHeaderProps) {
+   return (
+     <div className="flex items-center gap-2">
+-      <UserAvatar user={comment.user} />
++      <Link to="/users/$userId" params={{ userId: comment.user.id }}>
++        <UserAvatar user={comment.user} />
++      </Link>
+       <time className="text-sm text-neutral-500">
+         · {new Date(comment.createdAt).toLocaleDateString()}
+       </time>
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index 41b1b75..570b5c8 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -49,7 +49,11 @@ function ExperienceCardMedia({ experience }: ExperienceCardMediaProps) {
+ type ExperienceCardAvatarProps = Pick<ExperienceCardProps, "experience">;
+ 
+ function ExperienceCardAvatar({ experience }: ExperienceCardAvatarProps) {
+-  return <UserAvatar user={experience.user} showName={false} />;
++  return (
++    <Link to="/users/$userId" params={{ userId: experience.user.id }}>
++      <UserAvatar user={experience.user} showName={false} />
++    </Link>
++  );
+ }
+ 
+ type ExperienceCardHeaderProps = Pick<ExperienceCardProps, "experience">;
+@@ -57,7 +61,13 @@ type ExperienceCardHeaderProps = Pick<ExperienceCardProps, "experience">;
+ function ExperienceCardHeader({ experience }: ExperienceCardHeaderProps) {
+   return (
+     <div>
+-      <div>{experience.user.name}</div>
++      <Link
++        to="/users/$userId"
++        params={{ userId: experience.user.id }}
++        variant="ghost"
++      >
++        <div>{experience.user.name}</div>
++      </Link>
+       <Link
+         to="/experiences/$experienceId"
+         params={{ experienceId: experience.id }}
+diff --git a/client/src/features/users/types.ts b/client/src/features/users/types.ts
+new file mode 100644
+index 0000000..b77e666
+--- /dev/null
++++ b/client/src/features/users/types.ts
+@@ -0,0 +1,7 @@
++import { User } from "@advanced-react/server/database/schema";
++
++type UserWithHostedExperiences = User & {
++  hostedExperiencesCount: number;
++};
++
++export type UserForDetails = UserWithHostedExperiences;
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 36e1b18..b332608 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -13,6 +13,7 @@
+ import { Route as rootRoute } from './routes/__root'
+ import { Route as SearchImport } from './routes/search'
+ import { Route as IndexImport } from './routes/index'
++import { Route as UsersUserIdImport } from './routes/users/$userId'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+ 
+ // Create/Update Routes
+@@ -29,6 +30,12 @@ const IndexRoute = IndexImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const UsersUserIdRoute = UsersUserIdImport.update({
++  id: '/users/$userId',
++  path: '/users/$userId',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const ExperiencesExperienceIdIndexRoute =
+   ExperiencesExperienceIdIndexImport.update({
+     id: '/experiences/$experienceId/',
+@@ -54,6 +61,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof SearchImport
+       parentRoute: typeof rootRoute
+     }
++    '/users/$userId': {
++      id: '/users/$userId'
++      path: '/users/$userId'
++      fullPath: '/users/$userId'
++      preLoaderRoute: typeof UsersUserIdImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/': {
+       id: '/experiences/$experienceId/'
+       path: '/experiences/$experienceId'
+@@ -69,12 +83,14 @@ declare module '@tanstack/react-router' {
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
+   '/search': typeof SearchRoute
++  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
+   '/search': typeof SearchRoute
++  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+@@ -82,27 +98,35 @@ export interface FileRoutesById {
+   __root__: typeof rootRoute
+   '/': typeof IndexRoute
+   '/search': typeof SearchRoute
++  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+-  fullPaths: '/' | '/search' | '/experiences/$experienceId'
++  fullPaths: '/' | '/search' | '/users/$userId' | '/experiences/$experienceId'
+   fileRoutesByTo: FileRoutesByTo
+-  to: '/' | '/search' | '/experiences/$experienceId'
+-  id: '__root__' | '/' | '/search' | '/experiences/$experienceId/'
++  to: '/' | '/search' | '/users/$userId' | '/experiences/$experienceId'
++  id:
++    | '__root__'
++    | '/'
++    | '/search'
++    | '/users/$userId'
++    | '/experiences/$experienceId/'
+   fileRoutesById: FileRoutesById
+ }
+ 
+ export interface RootRouteChildren {
+   IndexRoute: typeof IndexRoute
+   SearchRoute: typeof SearchRoute
++  UsersUserIdRoute: typeof UsersUserIdRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ const rootRouteChildren: RootRouteChildren = {
+   IndexRoute: IndexRoute,
+   SearchRoute: SearchRoute,
++  UsersUserIdRoute: UsersUserIdRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
+ }
+ 
+@@ -118,6 +142,7 @@ export const routeTree = rootRoute
+       "children": [
+         "/",
+         "/search",
++        "/users/$userId",
+         "/experiences/$experienceId/"
+       ]
+     },
+@@ -127,6 +152,9 @@ export const routeTree = rootRoute
+     "/search": {
+       "filePath": "search.tsx"
+     },
++    "/users/$userId": {
++      "filePath": "users/$userId.tsx"
++    },
+     "/experiences/$experienceId/": {
+       "filePath": "experiences/$experienceId/index.tsx"
+     }
+diff --git a/client/src/routes/users/$userId.tsx b/client/src/routes/users/$userId.tsx
+new file mode 100644
+index 0000000..2c154bf
+--- /dev/null
++++ b/client/src/routes/users/$userId.tsx
+@@ -0,0 +1,93 @@
++import { createFileRoute, notFound } from "@tanstack/react-router";
++import { MartiniIcon } from "lucide-react";
++import { z } from "zod";
++
++import { ExperienceList } from "@/features/experiences/components/ExperienceList";
++import { ErrorComponent } from "@/features/shared/components/ErrorComponent";
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import Card from "@/features/shared/components/ui/Card";
++import { UserAvatar } from "@/features/users/components/UserAvatar";
++import { UserForDetails } from "@/features/users/types";
++import { isTRPCClientError, trpc } from "@/router";
++
++export const Route = createFileRoute("/users/$userId")({
++  params: {
++    parse: (params) => ({
++      userId: z.coerce.number().parse(params.userId),
++    }),
++  },
++  loader: async ({ params, context: { trpcQueryUtils } }) => {
++    try {
++      await trpcQueryUtils.users.byId.ensureData({
++        id: params.userId,
++      });
++    } catch (error) {
++      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
++        throw notFound();
++      }
++
++      throw error;
++    }
++  },
++  component: UserPage,
++});
++
++function UserPage() {
++  const { userId } = Route.useParams();
++
++  const [user] = trpc.users.byId.useSuspenseQuery({ id: userId });
++
++  const experiencesQuery = trpc.experiences.byUserId.useInfiniteQuery(
++    { id: userId },
++    {
++      getNextPageParam: (lastPage) => lastPage.nextCursor,
++    },
++  );
++
++  if (experiencesQuery.error) {
++    return <ErrorComponent />;
++  }
++
++  return (
++    <main className="space-y-4">
++      <Card className="flex flex-col items-center gap-4 px-0">
++        <UserAvatar user={user} showName={false} className="h-24 w-24" />
++        <h1 className="text-3xl font-bold">{user.name}</h1>
++        {user.bio && (
++          <p className="text-neutral-600 dark:text-neutral-400">{user.bio}</p>
++        )}
++      </Card>
++
++      <UserProfileHostStats user={user} />
++
++      <h2 className="text-2xl font-bold">Experiences</h2>
++      <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
++        <ExperienceList
++          experiences={
++            experiencesQuery.data?.pages.flatMap((page) => page.experiences) ??
++            []
++          }
++          isLoading={
++            experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
++          }
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}
++
++type UserProfileHostStatsProps = {
++  user: UserForDetails;
++};
++
++function UserProfileHostStats({ user }: UserProfileHostStatsProps) {
++  return (
++    <Card className="space-y-2">
++      <h3 className="text-center text-lg font-semibold">Host Stats</h3>
++      <div className="flex flex-row items-center justify-center gap-2 text-neutral-600 dark:text-neutral-400">
++        <MartiniIcon className="h-5 w-5" />
++        {user.hostedExperiencesCount}
++      </div>
++    </Card>
++  );
++}

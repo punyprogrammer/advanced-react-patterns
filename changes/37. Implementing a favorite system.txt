@@ -1,0 +1,749 @@
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index af0b172..2d5ff0a 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -9,6 +9,7 @@ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { ExperienceForList } from "../types";
+ import { ExperienceAttendButton } from "./ExperienceAttendButton";
+ import { ExperienceDeleteDialog } from "./ExperienceDeleteDialog";
++import { ExperienceFavoriteButton } from "./ExperienceFavoriteButton";
+ 
+ type ExperienceCardProps = {
+   experience: ExperienceForList;
+@@ -120,6 +121,11 @@ function ExperienceCardMetricButtons({
+ }: ExperienceCardMetricButtonsProps) {
+   return (
+     <div className="flex items-center gap-4">
++      <ExperienceFavoriteButton
++        experienceId={experience.id}
++        isFavorited={experience.isFavorited}
++        favoritesCount={experience.favoritesCount}
++      />
+       <Button variant="link" asChild>
+         <Link
+           to="/experiences/$experienceId/attendees"
+diff --git a/client/src/features/experiences/components/ExperienceDetails.tsx b/client/src/features/experiences/components/ExperienceDetails.tsx
+index bcd53bb..7b97b8c 100644
+--- a/client/src/features/experiences/components/ExperienceDetails.tsx
++++ b/client/src/features/experiences/components/ExperienceDetails.tsx
+@@ -10,6 +10,7 @@ import { router } from "@/router";
+ import { ExperienceForDetails } from "../types";
+ import { ExperienceAttendButton } from "./ExperienceAttendButton";
+ import { ExperienceDeleteDialog } from "./ExperienceDeleteDialog";
++import { ExperienceFavoriteButton } from "./ExperienceFavoriteButton";
+ 
+ type ExperienceDetailsProps = {
+   experience: ExperienceForDetails;
+@@ -156,10 +157,17 @@ function ExperienceDetailsActionButtons({
+ 
+   if (currentUser) {
+     return (
+-      <ExperienceAttendButton
+-        experienceId={experience.id}
+-        isAttending={experience.isAttending}
+-      />
++      <div className="flex items-center gap-4">
++        <ExperienceAttendButton
++          experienceId={experience.id}
++          isAttending={experience.isAttending}
++        />
++        <ExperienceFavoriteButton
++          experienceId={experience.id}
++          isFavorited={experience.isFavorited}
++          favoritesCount={experience.favoritesCount}
++        />
++      </div>
+     );
+   }
+ 
+diff --git a/client/src/features/experiences/components/ExperienceFavoriteButton.tsx b/client/src/features/experiences/components/ExperienceFavoriteButton.tsx
+new file mode 100644
+index 0000000..611ba17
+--- /dev/null
++++ b/client/src/features/experiences/components/ExperienceFavoriteButton.tsx
+@@ -0,0 +1,47 @@
++import { Experience } from "@advanced-react/server/database/schema";
++import { Heart } from "lucide-react";
++
++import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
++import { Button } from "@/features/shared/components/ui/Button";
++import { cn } from "@/lib/utils/cn";
++
++import { useExperienceMutations } from "../hooks/useExperienceMutations";
++
++type ExperienceFavoriteButtonProps = {
++  experienceId: Experience["id"];
++  isFavorited: boolean;
++  favoritesCount: number;
++};
++
++export function ExperienceFavoriteButton({
++  experienceId,
++  isFavorited,
++  favoritesCount,
++}: ExperienceFavoriteButtonProps) {
++  const { currentUser } = useCurrentUser();
++
++  const { favoriteMutation, unfavoriteMutation } = useExperienceMutations();
++
++  if (!currentUser) {
++    return null;
++  }
++
++  return (
++    <Button
++      variant="link"
++      onClick={() => {
++        if (isFavorited) {
++          unfavoriteMutation.mutate({ id: experienceId });
++        } else {
++          favoriteMutation.mutate({ id: experienceId });
++        }
++      }}
++      disabled={favoriteMutation.isPending || unfavoriteMutation.isPending}
++    >
++      <Heart
++        className={cn("h-6 w-6", isFavorited && "fill-red-500 text-red-500")}
++      />
++      <span>{favoritesCount}</span>
++    </Button>
++  );
++}
+diff --git a/client/src/features/experiences/hooks/useExperienceMutations.ts b/client/src/features/experiences/hooks/useExperienceMutations.ts
+index a299276..3af4f4d 100644
+--- a/client/src/features/experiences/hooks/useExperienceMutations.ts
++++ b/client/src/features/experiences/hooks/useExperienceMutations.ts
+@@ -53,6 +53,7 @@ export function useExperienceMutations(
+           ? [utils.experiences.byUserId.invalidate({ id: pathUserId })]
+           : []),
+         ...(pathQ ? [utils.experiences.search.invalidate({ q: pathQ })] : []),
++        utils.experiences.favorites.invalidate(),
+       ]);
+ 
+       toast({
+@@ -97,6 +98,7 @@ export function useExperienceMutations(
+           ? [utils.experiences.byUserId.cancel({ id: pathUserId })]
+           : []),
+         ...(pathQ ? [utils.experiences.search.cancel({ q: pathQ })] : []),
++        utils.experiences.favorites.cancel(),
+       ]);
+ 
+       const previousData = {
+@@ -110,6 +112,7 @@ export function useExperienceMutations(
+               q: pathQ,
+             })
+           : undefined,
++        favorites: utils.experiences.favorites.getInfiniteData(),
+       };
+ 
+       utils.experiences.byId.setData({ id }, (oldData) => {
+@@ -175,6 +178,22 @@ export function useExperienceMutations(
+         });
+       }
+ 
++      utils.experiences.favorites.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            experiences: page.experiences.map((e) =>
++              e.id === id ? updateExperience(e) : e,
++            ),
++          })),
++        };
++      });
++
+       return { previousData };
+     },
+     onError: (error, { id }, context) => {
+@@ -196,6 +215,11 @@ export function useExperienceMutations(
+         );
+       }
+ 
++      utils.experiences.favorites.setInfiniteData(
++        {},
++        context?.previousData.favorites,
++      );
++
+       toast({
+         title: "Failed to attend experience",
+         description: error.message,
+@@ -232,6 +256,7 @@ export function useExperienceMutations(
+           ? [utils.experiences.byUserId.cancel({ id: pathUserId })]
+           : []),
+         ...(pathQ ? [utils.experiences.search.cancel({ q: pathQ })] : []),
++        utils.experiences.favorites.cancel(),
+       ]);
+ 
+       const previousData = {
+@@ -245,6 +270,7 @@ export function useExperienceMutations(
+               q: pathQ,
+             })
+           : undefined,
++        favorites: utils.experiences.favorites.getInfiniteData(),
+       };
+ 
+       utils.experiences.byId.setData({ id }, (oldData) => {
+@@ -310,6 +336,22 @@ export function useExperienceMutations(
+         });
+       }
+ 
++      utils.experiences.favorites.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            experiences: page.experiences.map((e) =>
++              e.id === id ? updateExperience(e) : e,
++            ),
++          })),
++        };
++      });
++
+       return { previousData };
+     },
+     onError: (error, { id }, context) => {
+@@ -339,10 +381,302 @@ export function useExperienceMutations(
+     },
+   });
+ 
++  const favoriteMutation = trpc.experiences.favorite.useMutation({
++    onMutate: async ({ id }) => {
++      function updateExperience<
++        T extends { isFavorited: boolean; favoritesCount: number },
++      >(oldData: T) {
++        return {
++          ...oldData,
++          isFavorited: true,
++          favoritesCount: oldData.favoritesCount + 1,
++        };
++      }
++
++      await Promise.all([
++        utils.experiences.byId.cancel({ id }),
++        utils.experiences.feed.cancel(),
++        pathQ
++          ? utils.experiences.search.cancel({
++              q: pathQ,
++            })
++          : undefined,
++        pathUserId
++          ? utils.experiences.byUserId.cancel({ id: pathUserId })
++          : undefined,
++      ]);
++
++      const previousData = {
++        byId: utils.experiences.byId.getData({ id }),
++        feed: utils.experiences.feed.getInfiniteData(),
++        search: pathQ
++          ? utils.experiences.search.getInfiniteData({
++              q: pathQ,
++            })
++          : undefined,
++        byUserId: pathUserId
++          ? utils.experiences.byUserId.getInfiniteData({ id: pathUserId })
++          : undefined,
++      };
++
++      utils.experiences.byId.setData({ id }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return updateExperience(oldData);
++      });
++
++      utils.experiences.feed.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            experiences: page.experiences.map((e) =>
++              e.id === id ? updateExperience(e) : e,
++            ),
++          })),
++        };
++      });
++
++      if (pathUserId) {
++        utils.experiences.byUserId.setInfiniteData(
++          { id: pathUserId },
++          (oldData) => {
++            if (!oldData) {
++              return;
++            }
++
++            return {
++              ...oldData,
++              pages: oldData.pages.map((page) => ({
++                ...page,
++                experiences: page.experiences.map((e) =>
++                  e.id === id ? updateExperience(e) : e,
++                ),
++              })),
++            };
++          },
++        );
++      }
++
++      if (pathQ) {
++        utils.experiences.search.setInfiniteData({ q: pathQ }, (oldData) => {
++          if (!oldData) {
++            return;
++          }
++
++          return {
++            ...oldData,
++            pages: oldData.pages.map((page) => ({
++              ...page,
++              experiences: page.experiences.map((e) =>
++                e.id === id ? updateExperience(e) : e,
++              ),
++            })),
++          };
++        });
++      }
++
++      return { previousData };
++    },
++    onError: (error, { id }, context) => {
++      utils.experiences.byId.setData({ id }, context?.previousData.byId);
++
++      utils.experiences.feed.setInfiniteData({}, context?.previousData.feed);
++
++      if (pathQ) {
++        utils.experiences.search.setInfiniteData(
++          {
++            q: pathQ,
++          },
++          context?.previousData.search,
++        );
++      }
++
++      if (pathUserId) {
++        utils.experiences.byUserId.setInfiniteData(
++          { id: pathUserId },
++          context?.previousData.byUserId,
++        );
++      }
++
++      toast({
++        title: "Failed to favorite experience",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const unfavoriteMutation = trpc.experiences.unfavorite.useMutation({
++    onMutate: async ({ id }) => {
++      function updateExperience<
++        T extends { isFavorited: boolean; favoritesCount: number },
++      >(oldData: T) {
++        return {
++          ...oldData,
++          isFavorited: false,
++          favoritesCount: Math.max(0, oldData.favoritesCount - 1),
++        };
++      }
++
++      await Promise.all([
++        utils.experiences.byId.cancel({ id }),
++        utils.experiences.feed.cancel(),
++        pathQ
++          ? utils.experiences.search.cancel({
++              q: pathQ,
++            })
++          : undefined,
++        utils.experiences.favorites.cancel(),
++        pathUserId
++          ? utils.experiences.byUserId.cancel({ id: pathUserId })
++          : undefined,
++      ]);
++
++      const previousData = {
++        byId: utils.experiences.byId.getData({ id }),
++        feed: utils.experiences.feed.getInfiniteData(),
++        search: pathQ
++          ? utils.experiences.search.getInfiniteData({
++              q: pathQ,
++            })
++          : undefined,
++        favorites: utils.experiences.favorites.getInfiniteData(),
++        byUserId: pathUserId
++          ? utils.experiences.byUserId.getInfiniteData({ id: pathUserId })
++          : undefined,
++      };
++
++      utils.experiences.byId.setData({ id }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return updateExperience(oldData);
++      });
++
++      utils.experiences.feed.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            experiences: page.experiences.map((e) =>
++              e.id === id ? updateExperience(e) : e,
++            ),
++          })),
++        };
++      });
++
++      if (pathQ) {
++        utils.experiences.search.setInfiniteData(
++          {
++            q: pathQ,
++          },
++          (oldData) => {
++            if (!oldData) {
++              return;
++            }
++
++            return {
++              ...oldData,
++              pages: oldData.pages.map((page) => ({
++                ...page,
++                experiences: page.experiences.map((e) =>
++                  e.id === id ? updateExperience(e) : e,
++                ),
++              })),
++            };
++          },
++        );
++      }
++
++      utils.experiences.favorites.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            experiences: page.experiences.filter((e) => e.id !== id),
++          })),
++        };
++      });
++
++      if (pathUserId) {
++        utils.experiences.byUserId.setInfiniteData(
++          { id: pathUserId },
++          (oldData) => {
++            if (!oldData) {
++              return;
++            }
++
++            return {
++              ...oldData,
++              pages: oldData.pages.map((page) => ({
++                ...page,
++                experiences: page.experiences.map((e) =>
++                  e.id === id ? updateExperience(e) : e,
++                ),
++              })),
++            };
++          },
++        );
++      }
++
++      return { previousData };
++    },
++    onError: (error, { id }, context) => {
++      utils.experiences.byId.setData({ id }, context?.previousData.byId);
++
++      utils.experiences.feed.setInfiniteData({}, context?.previousData.feed);
++
++      if (pathQ) {
++        utils.experiences.search.setInfiniteData(
++          {
++            q: pathQ,
++          },
++          context?.previousData.search,
++        );
++      }
++
++      utils.experiences.favorites.setInfiniteData(
++        {},
++        context?.previousData.favorites,
++      );
++
++      if (pathUserId) {
++        utils.experiences.byUserId.setInfiniteData(
++          { id: pathUserId },
++          context?.previousData.byUserId,
++        );
++      }
++
++      toast({
++        title: "Failed to unfavorite experience",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
+   return {
+     editMutation,
+     deleteMutation,
+     attendMutation,
+     unattendMutation,
++    favoriteMutation,
++    unfavoriteMutation,
+   };
+ }
+diff --git a/client/src/features/experiences/types.ts b/client/src/features/experiences/types.ts
+index c12992b..c84d12b 100644
+--- a/client/src/features/experiences/types.ts
++++ b/client/src/features/experiences/types.ts
+@@ -6,6 +6,7 @@ type ExperienceWithUser = Experience & {
+ 
+ type ExperienceWithUserContext = Experience & {
+   isAttending: boolean;
++  isFavorited: boolean;
+ };
+ 
+ type ExperienceWithCommentsCount = Experience & {
+@@ -16,6 +17,10 @@ type ExperienceWithAttendeesCount = Experience & {
+   attendeesCount: number;
+ };
+ 
++type ExperienceWithFavoritesCount = Experience & {
++  favoritesCount: number;
++};
++
+ type ExperienceWithAttendees = Experience & {
+   attendees: User[];
+ };
+@@ -23,10 +28,12 @@ type ExperienceWithAttendees = Experience & {
+ export type ExperienceForList = ExperienceWithUser &
+   ExperienceWithUserContext &
+   ExperienceWithCommentsCount &
+-  ExperienceWithAttendeesCount;
++  ExperienceWithAttendeesCount &
++  ExperienceWithFavoritesCount;
+ 
+ export type ExperienceForDetails = ExperienceWithUser &
+   ExperienceWithUserContext &
+   ExperienceWithCommentsCount &
+   ExperienceWithAttendeesCount &
+-  ExperienceWithAttendees;
++  ExperienceWithAttendees &
++  ExperienceWithFavoritesCount;
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index 59ce302..7af9190 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,4 +1,4 @@
+-import { Bell, Home, Search, Settings, User } from "lucide-react";
++import { Bell, Heart, Home, Search, Settings, User } from "lucide-react";
+ 
+ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { cn } from "@/lib/utils/cn";
+@@ -41,6 +41,18 @@ export default function Navigation() {
+         Search
+       </Link>
+ 
++      {currentUser && (
++        <Link
++          to="/favorites"
++          variant="ghost"
++          className={navLinkClassName}
++          activeProps={{ className: activeNavLinkClassName }}
++        >
++          <Heart className="h-6 w-6" />
++          Favorites
++        </Link>
++      )}
++
+       {currentUser && (
+         <Link
+           to="/notifications"
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 85c7818..f834f49 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -15,6 +15,7 @@ import { Route as SettingsImport } from './routes/settings'
+ import { Route as SearchImport } from './routes/search'
+ import { Route as RegisterImport } from './routes/register'
+ import { Route as LoginImport } from './routes/login'
++import { Route as FavoritesImport } from './routes/favorites'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as NotificationsIndexImport } from './routes/notifications/index'
+ import { Route as UsersUserIdIndexImport } from './routes/users/$userId/index'
+@@ -50,6 +51,12 @@ const LoginRoute = LoginImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const FavoritesRoute = FavoritesImport.update({
++  id: '/favorites',
++  path: '/favorites',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const IndexRoute = IndexImport.update({
+   id: '/',
+   path: '/',
+@@ -112,6 +119,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof IndexImport
+       parentRoute: typeof rootRoute
+     }
++    '/favorites': {
++      id: '/favorites'
++      path: '/favorites'
++      fullPath: '/favorites'
++      preLoaderRoute: typeof FavoritesImport
++      parentRoute: typeof rootRoute
++    }
+     '/login': {
+       id: '/login'
+       path: '/login'
+@@ -196,6 +210,7 @@ declare module '@tanstack/react-router' {
+ 
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
++  '/favorites': typeof FavoritesRoute
+   '/login': typeof LoginRoute
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+@@ -211,6 +226,7 @@ export interface FileRoutesByFullPath {
+ 
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
++  '/favorites': typeof FavoritesRoute
+   '/login': typeof LoginRoute
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+@@ -227,6 +243,7 @@ export interface FileRoutesByTo {
+ export interface FileRoutesById {
+   __root__: typeof rootRoute
+   '/': typeof IndexRoute
++  '/favorites': typeof FavoritesRoute
+   '/login': typeof LoginRoute
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+@@ -244,6 +261,7 @@ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+   fullPaths:
+     | '/'
++    | '/favorites'
+     | '/login'
+     | '/register'
+     | '/search'
+@@ -258,6 +276,7 @@ export interface FileRouteTypes {
+   fileRoutesByTo: FileRoutesByTo
+   to:
+     | '/'
++    | '/favorites'
+     | '/login'
+     | '/register'
+     | '/search'
+@@ -272,6 +291,7 @@ export interface FileRouteTypes {
+   id:
+     | '__root__'
+     | '/'
++    | '/favorites'
+     | '/login'
+     | '/register'
+     | '/search'
+@@ -288,6 +308,7 @@ export interface FileRouteTypes {
+ 
+ export interface RootRouteChildren {
+   IndexRoute: typeof IndexRoute
++  FavoritesRoute: typeof FavoritesRoute
+   LoginRoute: typeof LoginRoute
+   RegisterRoute: typeof RegisterRoute
+   SearchRoute: typeof SearchRoute
+@@ -303,6 +324,7 @@ export interface RootRouteChildren {
+ 
+ const rootRouteChildren: RootRouteChildren = {
+   IndexRoute: IndexRoute,
++  FavoritesRoute: FavoritesRoute,
+   LoginRoute: LoginRoute,
+   RegisterRoute: RegisterRoute,
+   SearchRoute: SearchRoute,
+@@ -327,6 +349,7 @@ export const routeTree = rootRoute
+       "filePath": "__root.tsx",
+       "children": [
+         "/",
++        "/favorites",
+         "/login",
+         "/register",
+         "/search",
+@@ -343,6 +366,9 @@ export const routeTree = rootRoute
+     "/": {
+       "filePath": "index.tsx"
+     },
++    "/favorites": {
++      "filePath": "favorites.tsx"
++    },
+     "/login": {
+       "filePath": "login.tsx"
+     },
+diff --git a/client/src/routes/favorites.tsx b/client/src/routes/favorites.tsx
+new file mode 100644
+index 0000000..35fbfaf
+--- /dev/null
++++ b/client/src/routes/favorites.tsx
+@@ -0,0 +1,39 @@
++import { createFileRoute, redirect } from "@tanstack/react-router";
++
++import { ExperienceList } from "@/features/experiences/components/ExperienceList";
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { trpc } from "@/router";
++
++export const Route = createFileRoute("/favorites")({
++  loader: async ({ context: { trpcQueryUtils } }) => {
++    const { currentUser } = await trpcQueryUtils.auth.currentUser.ensureData();
++
++    if (!currentUser) {
++      return redirect({ to: "/login" });
++    }
++
++    await trpcQueryUtils.experiences.favorites.prefetchInfinite({});
++  },
++  component: FavoritesPage,
++});
++
++function FavoritesPage() {
++  const [{ pages }, experiencesQuery] =
++    trpc.experiences.favorites.useSuspenseInfiniteQuery(
++      {},
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
++
++  return (
++    <main className="space-y-4">
++      <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
++        <ExperienceList
++          experiences={pages.flatMap((page) => page.experiences)}
++          isLoading={experiencesQuery.isFetchingNextPage}
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}

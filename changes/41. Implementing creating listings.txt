@@ -1,0 +1,389 @@
+diff --git a/client/src/features/experiences/components/ExperienceForm.tsx b/client/src/features/experiences/components/ExperienceForm.tsx
+index c490f00..09aae9e 100644
+--- a/client/src/features/experiences/components/ExperienceForm.tsx
++++ b/client/src/features/experiences/components/ExperienceForm.tsx
+@@ -6,6 +6,7 @@ import { z } from "zod";
+ 
+ import { LocationPicker } from "@/features/shared/components/LocationPicker";
+ import { Button } from "@/features/shared/components/ui/Button";
++import { DateTimePicker } from "@/features/shared/components/ui/DateTimePicker";
+ import FileInput from "@/features/shared/components/ui/FileInput";
+ import {
+   Form,
+@@ -23,9 +24,9 @@ import { useExperienceMutations } from "../hooks/useExperienceMutations";
+ type ExperienceFormData = z.infer<typeof experienceValidationSchema>;
+ 
+ type ExperienceFormProps = {
+-  experience: Experience;
++  experience?: Experience;
+   onSuccess?: (id: Experience["id"]) => void;
+-  onCancel?: (id: Experience["id"]) => void;
++  onCancel?: (id?: Experience["id"]) => void;
+ };
+ 
+ export function ExperienceForm({
+@@ -36,23 +37,28 @@ export function ExperienceForm({
+   const form = useForm<ExperienceFormData>({
+     resolver: zodResolver(experienceValidationSchema),
+     defaultValues: {
+-      id: experience.id,
+-      title: experience.title,
+-      content: experience.content,
+-      url: experience.url,
+-      scheduledAt: experience.scheduledAt,
+-      location: experience.location
++      id: experience?.id ?? undefined,
++      title: experience?.title ?? "",
++      content: experience?.content ?? "",
++      url: experience?.url ?? null,
++      scheduledAt: experience?.scheduledAt ?? "",
++      location: experience?.location
+         ? JSON.parse(experience.location)
+         : undefined,
+     },
+   });
+ 
+-  const { editMutation } = useExperienceMutations({
++  const { addMutation, editMutation } = useExperienceMutations({
++    add: {
++      onSuccess,
++    },
+     edit: {
+       onSuccess,
+     },
+   });
+ 
++  const mutation = experience ? editMutation : addMutation;
++
+   const handleSubmit = form.handleSubmit((data) => {
+     const formData = new FormData();
+ 
+@@ -66,7 +72,7 @@ export function ExperienceForm({
+       }
+     }
+ 
+-    editMutation.mutate(formData);
++    mutation.mutate(formData);
+   });
+ 
+   return (
+@@ -114,6 +120,20 @@ export function ExperienceForm({
+           )}
+         />
+ 
++        <FormField
++          control={form.control}
++          name="scheduledAt"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Event Date</FormLabel>
++              <FormControl>
++                <DateTimePicker {...field} />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
+         <FormField
+           control={form.control}
+           name="image"
+@@ -148,13 +168,13 @@ export function ExperienceForm({
+         />
+ 
+         <div className="flex gap-2">
+-          <Button type="submit" disabled={editMutation.isPending}>
+-            {editMutation.isPending ? "Saving..." : "Save"}
++          <Button type="submit" disabled={mutation.isPending}>
++            {mutation.isPending ? "Saving..." : "Save"}
+           </Button>
+           <Button
+             type="button"
+             variant="outline"
+-            onClick={() => onCancel?.(experience.id)}
++            onClick={() => onCancel?.(experience?.id)}
+           >
+             Cancel
+           </Button>
+diff --git a/client/src/features/experiences/hooks/useExperienceMutations.ts b/client/src/features/experiences/hooks/useExperienceMutations.ts
+index 030a592..2dd8a1c 100644
+--- a/client/src/features/experiences/hooks/useExperienceMutations.ts
++++ b/client/src/features/experiences/hooks/useExperienceMutations.ts
+@@ -6,6 +6,9 @@ import { useToast } from "@/features/shared/hooks/useToast";
+ import { trpc } from "@/router";
+ 
+ type ExperienceMutationsOptions = {
++  add?: {
++    onSuccess?: (id: Experience["id"]) => void;
++  };
+   edit?: {
+     onSuccess?: (id: Experience["id"]) => void;
+   };
+@@ -28,6 +31,24 @@ export function useExperienceMutations(
+   const { tags: pathTags } = useSearch({ strict: false });
+   const { scheduledAt: pathScheduledAt } = useSearch({ strict: false });
+ 
++  const addMutation = trpc.experiences.add.useMutation({
++    onSuccess: ({ id }) => {
++      toast({
++        title: "Experience created",
++        description: "Your experience has been created",
++      });
++
++      options.add?.onSuccess?.(id);
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to create experience",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
+   const editMutation = trpc.experiences.edit.useMutation({
+     onSuccess: async ({ id }) => {
+       await utils.experiences.byId.invalidate({ id });
+@@ -861,6 +882,7 @@ export function useExperienceMutations(
+   });
+ 
+   return {
++    addMutation,
+     editMutation,
+     deleteMutation,
+     attendMutation,
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index 7af9190..1be5347 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,10 +1,11 @@
+-import { Bell, Heart, Home, Search, Settings, User } from "lucide-react";
++import { Bell, Edit, Heart, Home, Search, Settings, User } from "lucide-react";
+ 
+ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { cn } from "@/lib/utils/cn";
+ import { trpc } from "@/router";
+ 
+ import { ThemeToggle } from "./ThemeToggle";
++import { Button } from "./ui/Button";
+ import Link from "./ui/Link";
+ 
+ export default function Navigation() {
+@@ -111,6 +112,15 @@ export default function Navigation() {
+       )}
+ 
+       <ThemeToggle />
++
++      {currentUser && (
++        <Button asChild>
++          <Link to="/experiences/new" variant="ghost">
++            <Edit className="h-6 w-6" />
++            Create Experience
++          </Link>
++        </Button>
++      )}
+     </nav>
+   );
+ }
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 9152765..3762b58 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -19,6 +19,7 @@ import { Route as FavoritesImport } from './routes/favorites'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as NotificationsIndexImport } from './routes/notifications/index'
+ import { Route as TagsTagIdImport } from './routes/tags/$tagId'
++import { Route as ExperiencesNewImport } from './routes/experiences/new'
+ import { Route as UsersUserIdIndexImport } from './routes/users/$userId/index'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+ import { Route as UsersUserIdFollowingImport } from './routes/users/$userId/following'
+@@ -76,6 +77,12 @@ const TagsTagIdRoute = TagsTagIdImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const ExperiencesNewRoute = ExperiencesNewImport.update({
++  id: '/experiences/new',
++  path: '/experiences/new',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const UsersUserIdIndexRoute = UsersUserIdIndexImport.update({
+   id: '/users/$userId/',
+   path: '/users/$userId/',
+@@ -161,6 +168,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof SettingsImport
+       parentRoute: typeof rootRoute
+     }
++    '/experiences/new': {
++      id: '/experiences/new'
++      path: '/experiences/new'
++      fullPath: '/experiences/new'
++      preLoaderRoute: typeof ExperiencesNewImport
++      parentRoute: typeof rootRoute
++    }
+     '/tags/$tagId': {
+       id: '/tags/$tagId'
+       path: '/tags/$tagId'
+@@ -229,6 +243,7 @@ export interface FileRoutesByFullPath {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/experiences/new': typeof ExperiencesNewRoute
+   '/tags/$tagId': typeof TagsTagIdRoute
+   '/notifications': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+@@ -246,6 +261,7 @@ export interface FileRoutesByTo {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/experiences/new': typeof ExperiencesNewRoute
+   '/tags/$tagId': typeof TagsTagIdRoute
+   '/notifications': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+@@ -264,6 +280,7 @@ export interface FileRoutesById {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/experiences/new': typeof ExperiencesNewRoute
+   '/tags/$tagId': typeof TagsTagIdRoute
+   '/notifications/': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+@@ -283,6 +300,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/experiences/new'
+     | '/tags/$tagId'
+     | '/notifications'
+     | '/experiences/$experienceId/attendees'
+@@ -299,6 +317,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/experiences/new'
+     | '/tags/$tagId'
+     | '/notifications'
+     | '/experiences/$experienceId/attendees'
+@@ -315,6 +334,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/experiences/new'
+     | '/tags/$tagId'
+     | '/notifications/'
+     | '/experiences/$experienceId/attendees'
+@@ -333,6 +353,7 @@ export interface RootRouteChildren {
+   RegisterRoute: typeof RegisterRoute
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
++  ExperiencesNewRoute: typeof ExperiencesNewRoute
+   TagsTagIdRoute: typeof TagsTagIdRoute
+   NotificationsIndexRoute: typeof NotificationsIndexRoute
+   ExperiencesExperienceIdAttendeesRoute: typeof ExperiencesExperienceIdAttendeesRoute
+@@ -350,6 +371,7 @@ const rootRouteChildren: RootRouteChildren = {
+   RegisterRoute: RegisterRoute,
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
++  ExperiencesNewRoute: ExperiencesNewRoute,
+   TagsTagIdRoute: TagsTagIdRoute,
+   NotificationsIndexRoute: NotificationsIndexRoute,
+   ExperiencesExperienceIdAttendeesRoute: ExperiencesExperienceIdAttendeesRoute,
+@@ -376,6 +398,7 @@ export const routeTree = rootRoute
+         "/register",
+         "/search",
+         "/settings",
++        "/experiences/new",
+         "/tags/$tagId",
+         "/notifications/",
+         "/experiences/$experienceId/attendees",
+@@ -404,6 +427,9 @@ export const routeTree = rootRoute
+     "/settings": {
+       "filePath": "settings.tsx"
+     },
++    "/experiences/new": {
++      "filePath": "experiences/new.tsx"
++    },
+     "/tags/$tagId": {
+       "filePath": "tags/$tagId.tsx"
+     },
+diff --git a/client/src/routes/experiences/$experienceId/edit.tsx b/client/src/routes/experiences/$experienceId/edit.tsx
+index 86a34a7..773594f 100644
+--- a/client/src/routes/experiences/$experienceId/edit.tsx
++++ b/client/src/routes/experiences/$experienceId/edit.tsx
+@@ -44,10 +44,10 @@ function ExperienceEditPage() {
+     id: experienceId,
+   });
+ 
+-  function navigateToExperience(id: Experience["id"]) {
++  function navigateToExperience() {
+     router.navigate({
+       to: "/experiences/$experienceId",
+-      params: { experienceId: id },
++      params: { experienceId },
+     });
+   }
+ 
+diff --git a/client/src/routes/experiences/new.tsx b/client/src/routes/experiences/new.tsx
+new file mode 100644
+index 0000000..600660c
+--- /dev/null
++++ b/client/src/routes/experiences/new.tsx
+@@ -0,0 +1,28 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { ExperienceForm } from "@/features/experiences/components/ExperienceForm";
++import Card from "@/features/shared/components/ui/Card";
++import { router } from "@/router";
++
++export const Route = createFileRoute("/experiences/new")({
++  component: ExperienceNewPage,
++});
++
++function ExperienceNewPage() {
++  return (
++    <main className="space-y-4">
++      <h1 className="text-2xl font-bold">Create Experience</h1>
++      <Card>
++        <ExperienceForm
++          onSuccess={(id) =>
++            router.navigate({
++              to: "/experiences/$experienceId",
++              params: { experienceId: id },
++            })
++          }
++          onCancel={() => router.history.back()}
++        />
++      </Card>
++    </main>
++  );
++}
+diff --git a/server/features/experience/router.ts b/server/features/experience/router.ts
+index 9a138f9..858603c 100644
+--- a/server/features/experience/router.ts
++++ b/server/features/experience/router.ts
+@@ -121,6 +121,7 @@ export const experienceRouter = router({
+       const experiences = await db.query.experiencesTable.findMany({
+         limit,
+         offset: cursor,
++        orderBy: desc(experiencesTable.createdAt),
+         with: {
+           user: {
+             columns: {
+@@ -479,7 +480,7 @@ export const experienceRouter = router({
+         imagePath = await writeFile(input.image);
+       }
+ 
+-      return await db
++      const experiences = await db
+         .insert(experiencesTable)
+         .values({
+           title: input.title,
+@@ -493,6 +494,8 @@ export const experienceRouter = router({
+           updatedAt: new Date().toISOString(),
+         })
+         .returning();
++
++      return experiences[0];
+     }),
+ 
+   edit: protectedProcedure

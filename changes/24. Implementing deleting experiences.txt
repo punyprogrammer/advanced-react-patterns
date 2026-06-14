@@ -1,0 +1,186 @@
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index 07e2c94..b7bf5ba 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -7,6 +7,7 @@ import Link from "@/features/shared/components/ui/Link";
+ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ 
+ import { ExperienceForList } from "../types";
++import { ExperienceDeleteDialog } from "./ExperienceDeleteDialog";
+ 
+ type ExperienceCardProps = {
+   experience: ExperienceForList;
+@@ -163,6 +164,7 @@ function ExperienceCardOwnerButtons({
+           Edit
+         </Link>
+       </Button>
++      <ExperienceDeleteDialog experience={experience} />
+     </div>
+   );
+ }
+diff --git a/client/src/features/experiences/components/ExperienceDeleteDialog.tsx b/client/src/features/experiences/components/ExperienceDeleteDialog.tsx
+new file mode 100644
+index 0000000..80ea723
+--- /dev/null
++++ b/client/src/features/experiences/components/ExperienceDeleteDialog.tsx
+@@ -0,0 +1,66 @@
++import { Experience } from "@advanced-react/server/database/schema";
++import { useState } from "react";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import {
++  Dialog,
++  DialogContent,
++  DialogFooter,
++  DialogHeader,
++  DialogTitle,
++  DialogTrigger,
++} from "@/features/shared/components/ui/Dialog";
++
++import { useExperienceMutations } from "../hooks/useExperienceMutations";
++
++type ExperienceDeleteDialogProps = {
++  experience: Experience;
++  onSuccess?: (id: Experience["id"]) => void;
++};
++
++export function ExperienceDeleteDialog({
++  experience,
++  onSuccess,
++}: ExperienceDeleteDialogProps) {
++  const [isOpen, setIsOpen] = useState(false);
++
++  const { deleteMutation } = useExperienceMutations({
++    delete: {
++      onSuccess: (id) => {
++        setIsOpen(false);
++        onSuccess?.(id);
++      },
++    },
++  });
++
++  return (
++    <Dialog open={isOpen} onOpenChange={setIsOpen}>
++      <DialogTrigger asChild>
++        <Button variant="destructive-link">Delete</Button>
++      </DialogTrigger>
++      <DialogContent>
++        <DialogHeader>
++          <DialogTitle>Delete Experience</DialogTitle>
++        </DialogHeader>
++        <p className="text-neutral-600 dark:text-neutral-400">
++          Are you sure you want to delete this experience? This action cannot be
++          undone.
++        </p>
++        <DialogFooter>
++          <Button variant="outline" onClick={() => setIsOpen(false)}>
++            Cancel
++          </Button>
++          <Button
++            variant="destructive"
++            onClick={() => {
++              deleteMutation.mutate({ id: experience.id });
++            }}
++            disabled={deleteMutation.isPending}
++          >
++            {deleteMutation.isPending ? "Deleting..." : "Delete"}
++          </Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}
+diff --git a/client/src/features/experiences/components/ExperienceDetails.tsx b/client/src/features/experiences/components/ExperienceDetails.tsx
+index 2965e78..db59e51 100644
+--- a/client/src/features/experiences/components/ExperienceDetails.tsx
++++ b/client/src/features/experiences/components/ExperienceDetails.tsx
+@@ -4,8 +4,10 @@ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
++import { router } from "@/router";
+ 
+ import { ExperienceForDetails } from "../types";
++import { ExperienceDeleteDialog } from "./ExperienceDeleteDialog";
+ 
+ type ExperienceDetailsProps = {
+   experience: ExperienceForDetails;
+@@ -124,6 +126,12 @@ function ExperienceOwnerButtons({ experience }: ExperienceOwnerButtonsProps) {
+           Edit
+         </Link>
+       </Button>
++      <ExperienceDeleteDialog
++        experience={experience}
++        onSuccess={() => {
++          router.navigate({ to: "/" });
++        }}
++      />
+     </div>
+   );
+ }
+diff --git a/client/src/features/experiences/hooks/useExperienceMutations.ts b/client/src/features/experiences/hooks/useExperienceMutations.ts
+index 1ec40a7..555e0b5 100644
+--- a/client/src/features/experiences/hooks/useExperienceMutations.ts
++++ b/client/src/features/experiences/hooks/useExperienceMutations.ts
+@@ -1,4 +1,5 @@
+ import { Experience } from "@advanced-react/server/database/schema";
++import { useParams, useSearch } from "@tanstack/react-router";
+ 
+ import { useToast } from "@/features/shared/hooks/useToast";
+ import { trpc } from "@/router";
+@@ -7,6 +8,9 @@ type ExperienceMutationsOptions = {
+   edit?: {
+     onSuccess?: (id: Experience["id"]) => void;
+   };
++  delete?: {
++    onSuccess?: (id: Experience["id"]) => void;
++  };
+ };
+ 
+ export function useExperienceMutations(
+@@ -15,6 +19,10 @@ export function useExperienceMutations(
+   const { toast } = useToast();
+   const utils = trpc.useUtils();
+ 
++  const { userId: pathUserId } = useParams({ strict: false });
++
++  const { q: pathQ } = useSearch({ strict: false });
++
+   const editMutation = trpc.experiences.edit.useMutation({
+     onSuccess: async ({ id }) => {
+       await utils.experiences.byId.invalidate({ id });
+@@ -35,7 +43,34 @@ export function useExperienceMutations(
+     },
+   });
+ 
++  const deleteMutation = trpc.experiences.delete.useMutation({
++    onSuccess: async (id) => {
++      await Promise.all([
++        utils.experiences.feed.invalidate(),
++        ...(pathUserId
++          ? [utils.experiences.byUserId.invalidate({ id: pathUserId })]
++          : []),
++        ...(pathQ ? [utils.experiences.search.invalidate({ q: pathQ })] : []),
++      ]);
++
++      toast({
++        title: "Experience deleted",
++        description: "Your experience has been deleted",
++      });
++
++      options.delete?.onSuccess?.(id);
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to delete experience",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
+   return {
+     editMutation,
++    deleteMutation,
+   };
+ }

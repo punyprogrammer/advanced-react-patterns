@@ -1,0 +1,66 @@
+diff --git a/client/src/router.tsx b/client/src/router.tsx
+index 7b7a4c0..2e6dc56 100644
+--- a/client/src/router.tsx
++++ b/client/src/router.tsx
+@@ -7,6 +7,7 @@ import {
+   httpBatchLink,
+ } from "@trpc/react-query";
+ 
++import Spinner from "./features/shared/components/ui/Spinner";
+ import { env } from "./lib/utils/env";
+ import { routeTree } from "./routeTree.gen";
+ 
+@@ -35,6 +36,11 @@ function createRouter() {
+     context: {
+       trpcQueryUtils,
+     },
++    defaultPendingComponent: () => (
++      <div className="flex items-center justify-center">
++        <Spinner />
++      </div>
++    ),
+     Wrap: function WrapComponent({ children }) {
+       return (
+         <trpc.Provider client={trpcClient} queryClient={queryClient}>
+diff --git a/client/src/routes/index.tsx b/client/src/routes/index.tsx
+index aedf70e..a62101d 100644
+--- a/client/src/routes/index.tsx
++++ b/client/src/routes/index.tsx
+@@ -6,25 +6,25 @@ import { trpc } from "@/router";
+ 
+ export const Route = createFileRoute("/")({
+   component: Index,
++  loader: async ({ context: { trpcQueryUtils } }) => {
++    await trpcQueryUtils.experiences.feed.prefetchInfinite({});
++  },
+ });
+ 
+ function Index() {
+-  const experiencesQuery = trpc.experiences.feed.useInfiniteQuery(
+-    {},
+-    {
+-      getNextPageParam: (lastPage) => lastPage.nextCursor,
+-    },
+-  );
++  const [{ pages }, experiencesQuery] =
++    trpc.experiences.feed.useSuspenseInfiniteQuery(
++      {},
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
+ 
+   return (
+     <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
+       <ExperienceList
+-        experiences={
+-          experiencesQuery.data?.pages.flatMap((page) => page.experiences) ?? []
+-        }
+-        isLoading={
+-          experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
+-        }
++        experiences={pages.flatMap((page) => page.experiences)}
++        isLoading={experiencesQuery.isFetchingNextPage}
+       />
+     </InfiniteScroll>
+   );

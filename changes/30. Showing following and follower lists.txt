@@ -1,0 +1,498 @@
+diff --git a/client/src/features/users/types.ts b/client/src/features/users/types.ts
+index 0819c82..da4348d 100644
+--- a/client/src/features/users/types.ts
++++ b/client/src/features/users/types.ts
+@@ -1,9 +1,14 @@
+ import { User } from "@advanced-react/server/database/schema";
+ 
++type UserWithFollowCounts = User & {
++  followersCount: number;
++  followingCount: number;
++};
++
+ type UserWithHostedExperiences = User & {
+   hostedExperiencesCount: number;
+ };
+ 
+ export type UserForList = User;
+ 
+-export type UserForDetails = UserWithHostedExperiences;
++export type UserForDetails = UserWithFollowCounts & UserWithHostedExperiences;
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 11dd3b2..8100475 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -16,8 +16,10 @@ import { Route as SearchImport } from './routes/search'
+ import { Route as RegisterImport } from './routes/register'
+ import { Route as LoginImport } from './routes/login'
+ import { Route as IndexImport } from './routes/index'
+-import { Route as UsersUserIdImport } from './routes/users/$userId'
++import { Route as UsersUserIdIndexImport } from './routes/users/$userId/index'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
++import { Route as UsersUserIdFollowingImport } from './routes/users/$userId/following'
++import { Route as UsersUserIdFollowersImport } from './routes/users/$userId/followers'
+ import { Route as ExperiencesExperienceIdEditImport } from './routes/experiences/$experienceId/edit'
+ import { Route as ExperiencesExperienceIdAttendeesImport } from './routes/experiences/$experienceId/attendees'
+ 
+@@ -53,9 +55,9 @@ const IndexRoute = IndexImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
+-const UsersUserIdRoute = UsersUserIdImport.update({
+-  id: '/users/$userId',
+-  path: '/users/$userId',
++const UsersUserIdIndexRoute = UsersUserIdIndexImport.update({
++  id: '/users/$userId/',
++  path: '/users/$userId/',
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
+@@ -66,6 +68,18 @@ const ExperiencesExperienceIdIndexRoute =
+     getParentRoute: () => rootRoute,
+   } as any)
+ 
++const UsersUserIdFollowingRoute = UsersUserIdFollowingImport.update({
++  id: '/users/$userId/following',
++  path: '/users/$userId/following',
++  getParentRoute: () => rootRoute,
++} as any)
++
++const UsersUserIdFollowersRoute = UsersUserIdFollowersImport.update({
++  id: '/users/$userId/followers',
++  path: '/users/$userId/followers',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const ExperiencesExperienceIdEditRoute =
+   ExperiencesExperienceIdEditImport.update({
+     id: '/experiences/$experienceId/edit',
+@@ -119,13 +133,6 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof SettingsImport
+       parentRoute: typeof rootRoute
+     }
+-    '/users/$userId': {
+-      id: '/users/$userId'
+-      path: '/users/$userId'
+-      fullPath: '/users/$userId'
+-      preLoaderRoute: typeof UsersUserIdImport
+-      parentRoute: typeof rootRoute
+-    }
+     '/experiences/$experienceId/attendees': {
+       id: '/experiences/$experienceId/attendees'
+       path: '/experiences/$experienceId/attendees'
+@@ -140,6 +147,20 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof ExperiencesExperienceIdEditImport
+       parentRoute: typeof rootRoute
+     }
++    '/users/$userId/followers': {
++      id: '/users/$userId/followers'
++      path: '/users/$userId/followers'
++      fullPath: '/users/$userId/followers'
++      preLoaderRoute: typeof UsersUserIdFollowersImport
++      parentRoute: typeof rootRoute
++    }
++    '/users/$userId/following': {
++      id: '/users/$userId/following'
++      path: '/users/$userId/following'
++      fullPath: '/users/$userId/following'
++      preLoaderRoute: typeof UsersUserIdFollowingImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/': {
+       id: '/experiences/$experienceId/'
+       path: '/experiences/$experienceId'
+@@ -147,6 +168,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof ExperiencesExperienceIdIndexImport
+       parentRoute: typeof rootRoute
+     }
++    '/users/$userId/': {
++      id: '/users/$userId/'
++      path: '/users/$userId'
++      fullPath: '/users/$userId'
++      preLoaderRoute: typeof UsersUserIdIndexImport
++      parentRoute: typeof rootRoute
++    }
+   }
+ }
+ 
+@@ -158,10 +186,12 @@ export interface FileRoutesByFullPath {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+-  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
++  '/users/$userId/followers': typeof UsersUserIdFollowersRoute
++  '/users/$userId/following': typeof UsersUserIdFollowingRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
++  '/users/$userId': typeof UsersUserIdIndexRoute
+ }
+ 
+ export interface FileRoutesByTo {
+@@ -170,10 +200,12 @@ export interface FileRoutesByTo {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+-  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
++  '/users/$userId/followers': typeof UsersUserIdFollowersRoute
++  '/users/$userId/following': typeof UsersUserIdFollowingRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
++  '/users/$userId': typeof UsersUserIdIndexRoute
+ }
+ 
+ export interface FileRoutesById {
+@@ -183,10 +215,12 @@ export interface FileRoutesById {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+-  '/users/$userId': typeof UsersUserIdRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
++  '/users/$userId/followers': typeof UsersUserIdFollowersRoute
++  '/users/$userId/following': typeof UsersUserIdFollowingRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
++  '/users/$userId/': typeof UsersUserIdIndexRoute
+ }
+ 
+ export interface FileRouteTypes {
+@@ -197,10 +231,12 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
+-    | '/users/$userId'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
++    | '/users/$userId/followers'
++    | '/users/$userId/following'
+     | '/experiences/$experienceId'
++    | '/users/$userId'
+   fileRoutesByTo: FileRoutesByTo
+   to:
+     | '/'
+@@ -208,10 +244,12 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
+-    | '/users/$userId'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
++    | '/users/$userId/followers'
++    | '/users/$userId/following'
+     | '/experiences/$experienceId'
++    | '/users/$userId'
+   id:
+     | '__root__'
+     | '/'
+@@ -219,10 +257,12 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
+-    | '/users/$userId'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
++    | '/users/$userId/followers'
++    | '/users/$userId/following'
+     | '/experiences/$experienceId/'
++    | '/users/$userId/'
+   fileRoutesById: FileRoutesById
+ }
+ 
+@@ -232,10 +272,12 @@ export interface RootRouteChildren {
+   RegisterRoute: typeof RegisterRoute
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
+-  UsersUserIdRoute: typeof UsersUserIdRoute
+   ExperiencesExperienceIdAttendeesRoute: typeof ExperiencesExperienceIdAttendeesRoute
+   ExperiencesExperienceIdEditRoute: typeof ExperiencesExperienceIdEditRoute
++  UsersUserIdFollowersRoute: typeof UsersUserIdFollowersRoute
++  UsersUserIdFollowingRoute: typeof UsersUserIdFollowingRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
++  UsersUserIdIndexRoute: typeof UsersUserIdIndexRoute
+ }
+ 
+ const rootRouteChildren: RootRouteChildren = {
+@@ -244,10 +286,12 @@ const rootRouteChildren: RootRouteChildren = {
+   RegisterRoute: RegisterRoute,
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
+-  UsersUserIdRoute: UsersUserIdRoute,
+   ExperiencesExperienceIdAttendeesRoute: ExperiencesExperienceIdAttendeesRoute,
+   ExperiencesExperienceIdEditRoute: ExperiencesExperienceIdEditRoute,
++  UsersUserIdFollowersRoute: UsersUserIdFollowersRoute,
++  UsersUserIdFollowingRoute: UsersUserIdFollowingRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
++  UsersUserIdIndexRoute: UsersUserIdIndexRoute,
+ }
+ 
+ export const routeTree = rootRoute
+@@ -265,10 +309,12 @@ export const routeTree = rootRoute
+         "/register",
+         "/search",
+         "/settings",
+-        "/users/$userId",
+         "/experiences/$experienceId/attendees",
+         "/experiences/$experienceId/edit",
+-        "/experiences/$experienceId/"
++        "/users/$userId/followers",
++        "/users/$userId/following",
++        "/experiences/$experienceId/",
++        "/users/$userId/"
+       ]
+     },
+     "/": {
+@@ -286,17 +332,23 @@ export const routeTree = rootRoute
+     "/settings": {
+       "filePath": "settings.tsx"
+     },
+-    "/users/$userId": {
+-      "filePath": "users/$userId.tsx"
+-    },
+     "/experiences/$experienceId/attendees": {
+       "filePath": "experiences/$experienceId/attendees.tsx"
+     },
+     "/experiences/$experienceId/edit": {
+       "filePath": "experiences/$experienceId/edit.tsx"
+     },
++    "/users/$userId/followers": {
++      "filePath": "users/$userId/followers.tsx"
++    },
++    "/users/$userId/following": {
++      "filePath": "users/$userId/following.tsx"
++    },
+     "/experiences/$experienceId/": {
+       "filePath": "experiences/$experienceId/index.tsx"
++    },
++    "/users/$userId/": {
++      "filePath": "users/$userId/index.tsx"
+     }
+   }
+ }
+diff --git a/client/src/routes/users/$userId/followers.tsx b/client/src/routes/users/$userId/followers.tsx
+new file mode 100644
+index 0000000..d5b1561
+--- /dev/null
++++ b/client/src/routes/users/$userId/followers.tsx
+@@ -0,0 +1,55 @@
++import { createFileRoute, notFound } from "@tanstack/react-router";
++import { z } from "zod";
++
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserList } from "@/features/users/components/UserList";
++import { isTRPCClientError, trpc } from "@/router";
++
++export const Route = createFileRoute("/users/$userId/followers")({
++  params: {
++    parse: (params) => ({
++      userId: z.coerce.number().parse(params.userId),
++    }),
++  },
++  loader: async ({ context: { trpcQueryUtils }, params }) => {
++    try {
++      await trpcQueryUtils.users.followers.prefetchInfinite({
++        id: params.userId,
++      });
++    } catch (error) {
++      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
++        throw notFound();
++      }
++
++      throw error;
++    }
++  },
++  component: UserFollowersPage,
++});
++
++function UserFollowersPage() {
++  const { userId } = Route.useParams();
++
++  const [{ pages }, followersQuery] =
++    trpc.users.followers.useSuspenseInfiniteQuery(
++      { id: userId },
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
++
++  const totalFollowers = pages[0].followersCount;
++
++  return (
++    <main className="space-y-4">
++      <h1 className="text-2xl font-bold">Followers ({totalFollowers})</h1>
++
++      <InfiniteScroll onLoadMore={followersQuery.fetchNextPage}>
++        <UserList
++          users={pages.flatMap((page) => page.items)}
++          isLoading={followersQuery.isFetchingNextPage}
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}
+diff --git a/client/src/routes/users/$userId/following.tsx b/client/src/routes/users/$userId/following.tsx
+new file mode 100644
+index 0000000..ea58b0a
+--- /dev/null
++++ b/client/src/routes/users/$userId/following.tsx
+@@ -0,0 +1,51 @@
++import { createFileRoute, notFound } from "@tanstack/react-router";
++import { z } from "zod";
++
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserList } from "@/features/users/components/UserList";
++import { isTRPCClientError, trpc } from "@/router";
++
++export const Route = createFileRoute("/users/$userId/following")({
++  parseParams: (params) => ({
++    userId: z.coerce.number().parse(params.userId),
++  }),
++  loader: async ({ params, context: { trpcQueryUtils } }) => {
++    try {
++      await trpcQueryUtils.users.following.prefetchInfinite({
++        id: params.userId,
++      });
++    } catch (error) {
++      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
++        throw notFound();
++      }
++    }
++  },
++  component: UserFollowingPage,
++});
++
++function UserFollowingPage() {
++  const { userId } = Route.useParams();
++
++  const [{ pages }, followingQuery] =
++    trpc.users.following.useSuspenseInfiniteQuery(
++      { id: userId },
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
++
++  const totalFollowing = pages[0].followingCount;
++
++  return (
++    <main className="space-y-4">
++      <h1 className="text-2xl font-bold">Following ({totalFollowing})</h1>
++
++      <InfiniteScroll onLoadMore={followingQuery.fetchNextPage}>
++        <UserList
++          users={pages.flatMap((page) => page.items)}
++          isLoading={followingQuery.isFetchingNextPage}
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}
+diff --git a/client/src/routes/users/$userId.tsx b/client/src/routes/users/$userId/index.tsx
+similarity index 72%
+rename from client/src/routes/users/$userId.tsx
+rename to client/src/routes/users/$userId/index.tsx
+index ff1eac0..0083ded 100644
+--- a/client/src/routes/users/$userId.tsx
++++ b/client/src/routes/users/$userId/index.tsx
+@@ -7,12 +7,13 @@ import { ExperienceList } from "@/features/experiences/components/ExperienceList
+ import { ErrorComponent } from "@/features/shared/components/ErrorComponent";
+ import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
+ import Card from "@/features/shared/components/ui/Card";
++import Link from "@/features/shared/components/ui/Link";
+ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { UserEditDialog } from "@/features/users/components/UserEditDialog";
+ import { UserForDetails } from "@/features/users/types";
+ import { isTRPCClientError, trpc } from "@/router";
+ 
+-export const Route = createFileRoute("/users/$userId")({
++export const Route = createFileRoute("/users/$userId/")({
+   params: {
+     parse: (params) => ({
+       userId: z.coerce.number().parse(params.userId),
+@@ -59,6 +60,7 @@ function UserPage() {
+           <p className="text-neutral-600 dark:text-neutral-400">{user.bio}</p>
+         )}
+ 
++        <UserProfileStats user={user} />
+         <UserProfileButton user={user} />
+       </Card>
+ 
+@@ -80,19 +82,49 @@ function UserPage() {
+   );
+ }
+ 
+-type UserProfileHostStatsProps = {
++type UserProfileStatsProps = {
+   user: UserForDetails;
+ };
+ 
+-function UserProfileHostStats({ user }: UserProfileHostStatsProps) {
++function UserProfileStats({ user }: UserProfileStatsProps) {
++  const stats = [
++    {
++      label: "Followers",
++      value: user.followersCount,
++      to: `/users/$userId/followers`,
++      params: {
++        userId: user.id,
++      },
++    },
++    {
++      label: "Following",
++      value: user.followingCount,
++      to: `/users/$userId/following`,
++      params: {
++        userId: user.id,
++      },
++    },
++  ] as const;
++
+   return (
+-    <Card className="space-y-2">
+-      <h3 className="text-center text-lg font-semibold">Host Stats</h3>
+-      <div className="flex flex-row items-center justify-center gap-2 text-neutral-600 dark:text-neutral-400">
+-        <MartiniIcon className="h-5 w-5" />
+-        {user.hostedExperiencesCount}
+-      </div>
+-    </Card>
++    <div className="flex w-full justify-center gap-12 border-y-2 border-neutral-200 py-4 dark:border-neutral-800">
++      {stats.map((stat) => (
++        <Link
++          key={stat.label}
++          to={stat.to}
++          params={stat.params}
++          variant="ghost"
++          className="text-center"
++        >
++          <div className="dark:text-primary-500 text-secondary-500 text-center text-2xl font-bold">
++            {stat.value}
++          </div>
++          <div className="text-sm text-neutral-600 dark:text-neutral-400">
++            {stat.label}
++          </div>
++        </Link>
++      ))}
++    </div>
+   );
+ }
+ 
+@@ -110,3 +142,19 @@ function UserProfileButton({ user }: UserProfileButtonProps) {
+ 
+   return null;
+ }
++
++type UserProfileHostStatsProps = {
++  user: UserForDetails;
++};
++
++function UserProfileHostStats({ user }: UserProfileHostStatsProps) {
++  return (
++    <Card className="space-y-2">
++      <h3 className="text-center text-lg font-semibold">Host Stats</h3>
++      <div className="flex flex-row items-center justify-center gap-2 text-neutral-600 dark:text-neutral-400">
++        <MartiniIcon className="h-5 w-5" />
++        {user.hostedExperiencesCount}
++      </div>
++    </Card>
++  );
++}

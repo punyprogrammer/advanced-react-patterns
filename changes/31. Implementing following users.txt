@@ -1,0 +1,374 @@
+diff --git a/client/src/features/users/components/UserCard.tsx b/client/src/features/users/components/UserCard.tsx
+index 1439269..a999b18 100644
+--- a/client/src/features/users/components/UserCard.tsx
++++ b/client/src/features/users/components/UserCard.tsx
+@@ -1,20 +1,21 @@
+-import { User } from "@advanced-react/server/database/schema";
+-
+ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
+ 
++import { UserWithUserContext } from "../types";
+ import { UserAvatar } from "./UserAvatar";
+ 
+ type UserCardProps = {
+-  user: User;
++  user: UserWithUserContext;
++  rightComponent?: (user: UserWithUserContext) => React.ReactNode;
+ };
+ 
+-export function UserCard({ user }: UserCardProps) {
++export function UserCard({ user, rightComponent }: UserCardProps) {
+   return (
+     <Card className="flex items-center justify-between">
+       <Link to="/users/$userId" params={{ userId: user.id }}>
+         <UserAvatar user={user} />
+       </Link>
++      {rightComponent && rightComponent(user)}
+     </Card>
+   );
+ }
+diff --git a/client/src/features/users/components/UserFollowButton.tsx b/client/src/features/users/components/UserFollowButton.tsx
+new file mode 100644
+index 0000000..0654f96
+--- /dev/null
++++ b/client/src/features/users/components/UserFollowButton.tsx
+@@ -0,0 +1,188 @@
++import { User } from "@advanced-react/server/database/schema";
++import { useParams } from "@tanstack/react-router";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { trpc } from "@/router";
++
++type UserFollowButtonProps = {
++  targetUserId: User["id"];
++  isFollowing: boolean;
++};
++
++export function UserFollowButton({
++  targetUserId,
++  isFollowing,
++}: UserFollowButtonProps) {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const { userId: pathUserId } = useParams({ strict: false });
++  const { experienceId: pathExperienceId } = useParams({ strict: false });
++
++  const followMutation = trpc.users.follow.useMutation({
++    onMutate: async ({ id }) => {
++      function updateUser<
++        T extends { isFollowing: boolean; followersCount: number },
++      >(oldData: T) {
++        return {
++          ...oldData,
++          isFollowing: true,
++          followersCount: oldData.followersCount + 1,
++        };
++      }
++
++      await Promise.all([
++        utils.users.byId.cancel({ id }),
++        ...(pathUserId
++          ? [
++              utils.users.followers.cancel({ id: pathUserId }),
++              utils.users.following.cancel({ id: pathUserId }),
++            ]
++          : []),
++        ...(pathExperienceId
++          ? [
++              utils.users.experienceAttendees.cancel({
++                experienceId: pathExperienceId,
++              }),
++            ]
++          : []),
++      ]);
++
++      const previousData = {
++        byId: utils.users.byId.getData({ id }),
++        ...(pathUserId
++          ? {
++              followers: utils.users.followers.getInfiniteData({
++                id: pathUserId,
++              }),
++              following: utils.users.following.getInfiniteData({
++                id: pathUserId,
++              }),
++            }
++          : {}),
++        ...(pathExperienceId
++          ? {
++              experienceAttendees:
++                utils.users.experienceAttendees.getInfiniteData({
++                  experienceId: pathExperienceId,
++                }),
++            }
++          : {}),
++      };
++
++      utils.users.byId.setData({ id }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return updateUser(oldData);
++      });
++
++      if (pathUserId) {
++        utils.users.followers.setInfiniteData({ id: pathUserId }, (oldData) => {
++          if (!oldData) {
++            return;
++          }
++
++          return {
++            ...oldData,
++            pages: oldData.pages.map((page) => ({
++              ...page,
++              items: page.items.map((user) =>
++                user.id === id ? updateUser(user) : user,
++              ),
++            })),
++          };
++        });
++
++        utils.users.following.setInfiniteData({ id: pathUserId }, (oldData) => {
++          if (!oldData) {
++            return;
++          }
++
++          return {
++            ...oldData,
++            pages: oldData.pages.map((page) => ({
++              ...page,
++              items: page.items.map((user) =>
++                user.id === id ? updateUser(user) : user,
++              ),
++            })),
++          };
++        });
++      }
++
++      if (pathExperienceId) {
++        utils.users.experienceAttendees.setInfiniteData(
++          {
++            experienceId: pathExperienceId,
++          },
++          (oldData) => {
++            if (!oldData) {
++              return;
++            }
++
++            return {
++              ...oldData,
++              pages: oldData.pages.map((page) => ({
++                ...page,
++                attendees: page.attendees.map((user) =>
++                  user.id === id ? updateUser(user) : user,
++                ),
++              })),
++            };
++          },
++        );
++      }
++
++      return { previousData };
++    },
++    onError: (error, { id }, context) => {
++      utils.users.byId.setData({ id }, context?.previousData.byId);
++
++      if (pathUserId) {
++        utils.users.followers.setInfiniteData(
++          { id: pathUserId },
++          context?.previousData.followers,
++        );
++
++        utils.users.following.setInfiniteData(
++          { id: pathUserId },
++          context?.previousData.following,
++        );
++      }
++
++      if (pathExperienceId) {
++        utils.users.experienceAttendees.setInfiniteData(
++          { experienceId: pathExperienceId },
++          context?.previousData.experienceAttendees,
++        );
++      }
++
++      toast({
++        title: "Failed to follow user",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  return (
++    <Button
++      variant={isFollowing ? "outline" : "default"}
++      onClick={(e) => {
++        e.preventDefault();
++
++        if (isFollowing) {
++          // TODO: Implement unfollow
++        } else {
++          followMutation.mutate({ id: targetUserId });
++        }
++      }}
++      disabled={followMutation.isPending}
++    >
++      {isFollowing ? "Unfollow" : "Follow"}
++    </Button>
++  );
++}
+diff --git a/client/src/features/users/components/UserList.tsx b/client/src/features/users/components/UserList.tsx
+index 1c2fb56..3ce7b0e 100644
+--- a/client/src/features/users/components/UserList.tsx
++++ b/client/src/features/users/components/UserList.tsx
+@@ -1,18 +1,19 @@
+ import Spinner from "@/features/shared/components/ui/Spinner";
+ 
+-import { UserForList } from "../types";
++import { UserForList, UserWithUserContext } from "../types";
+ import { UserCard } from "./UserCard";
+ 
+ type UserListProps = {
+   users: UserForList[];
+   isLoading?: boolean;
++  rightComponent?: (user: UserWithUserContext) => React.ReactNode;
+ };
+ 
+-export function UserList({ users, isLoading }: UserListProps) {
++export function UserList({ users, isLoading, rightComponent }: UserListProps) {
+   return (
+     <div className="flex flex-col gap-4">
+       {users.map((user) => (
+-        <UserCard key={user.id} user={user} />
++        <UserCard key={user.id} user={user} rightComponent={rightComponent} />
+       ))}
+       {isLoading && (
+         <div className="flex justify-center py-4">
+diff --git a/client/src/features/users/types.ts b/client/src/features/users/types.ts
+index da4348d..f6cb482 100644
+--- a/client/src/features/users/types.ts
++++ b/client/src/features/users/types.ts
+@@ -9,6 +9,12 @@ type UserWithHostedExperiences = User & {
+   hostedExperiencesCount: number;
+ };
+ 
+-export type UserForList = User;
++export type UserWithUserContext = User & {
++  isFollowing: boolean;
++};
++
++export type UserForList = User & UserWithUserContext;
+ 
+-export type UserForDetails = UserWithFollowCounts & UserWithHostedExperiences;
++export type UserForDetails = UserWithFollowCounts &
++  UserWithHostedExperiences &
++  UserWithUserContext;
+diff --git a/client/src/routes/experiences/$experienceId/attendees.tsx b/client/src/routes/experiences/$experienceId/attendees.tsx
+index 781b041..05991b6 100644
+--- a/client/src/routes/experiences/$experienceId/attendees.tsx
++++ b/client/src/routes/experiences/$experienceId/attendees.tsx
+@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
+ import { z } from "zod";
+ 
+ import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserFollowButton } from "@/features/users/components/UserFollowButton";
+ import { UserList } from "@/features/users/components/UserList";
+ import { isTRPCClientError, trpc } from "@/router";
+ 
+@@ -58,6 +59,12 @@ function ExperienceAttendeesPage() {
+           <UserList
+             users={pages.flatMap((page) => page.attendees)}
+             isLoading={attendeesQuery.isFetchingNextPage}
++            rightComponent={(user) => (
++              <UserFollowButton
++                targetUserId={user.id}
++                isFollowing={user.isFollowing}
++              />
++            )}
+           />
+         </InfiniteScroll>
+       </div>
+diff --git a/client/src/routes/users/$userId/followers.tsx b/client/src/routes/users/$userId/followers.tsx
+index d5b1561..e4dba75 100644
+--- a/client/src/routes/users/$userId/followers.tsx
++++ b/client/src/routes/users/$userId/followers.tsx
+@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
+ import { z } from "zod";
+ 
+ import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserFollowButton } from "@/features/users/components/UserFollowButton";
+ import { UserList } from "@/features/users/components/UserList";
+ import { isTRPCClientError, trpc } from "@/router";
+ 
+@@ -48,6 +49,12 @@ function UserFollowersPage() {
+         <UserList
+           users={pages.flatMap((page) => page.items)}
+           isLoading={followersQuery.isFetchingNextPage}
++          rightComponent={(user) => (
++            <UserFollowButton
++              targetUserId={user.id}
++              isFollowing={user.isFollowing}
++            />
++          )}
+         />
+       </InfiniteScroll>
+     </main>
+diff --git a/client/src/routes/users/$userId/following.tsx b/client/src/routes/users/$userId/following.tsx
+index ea58b0a..b7772a1 100644
+--- a/client/src/routes/users/$userId/following.tsx
++++ b/client/src/routes/users/$userId/following.tsx
+@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
+ import { z } from "zod";
+ 
+ import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserFollowButton } from "@/features/users/components/UserFollowButton";
+ import { UserList } from "@/features/users/components/UserList";
+ import { isTRPCClientError, trpc } from "@/router";
+ 
+@@ -44,6 +45,12 @@ function UserFollowingPage() {
+         <UserList
+           users={pages.flatMap((page) => page.items)}
+           isLoading={followingQuery.isFetchingNextPage}
++          rightComponent={(user) => (
++            <UserFollowButton
++              targetUserId={user.id}
++              isFollowing={user.isFollowing}
++            />
++          )}
+         />
+       </InfiniteScroll>
+     </main>
+diff --git a/client/src/routes/users/$userId/index.tsx b/client/src/routes/users/$userId/index.tsx
+index 0083ded..b35078e 100644
+--- a/client/src/routes/users/$userId/index.tsx
++++ b/client/src/routes/users/$userId/index.tsx
+@@ -10,6 +10,7 @@ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
+ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { UserEditDialog } from "@/features/users/components/UserEditDialog";
++import { UserFollowButton } from "@/features/users/components/UserFollowButton";
+ import { UserForDetails } from "@/features/users/types";
+ import { isTRPCClientError, trpc } from "@/router";
+ 
+@@ -136,11 +137,11 @@ function UserProfileButton({ user }: UserProfileButtonProps) {
+   const { currentUser } = useCurrentUser();
+   const isCurrentUser = currentUser?.id === user.id;
+ 
+-  if (isCurrentUser) {
+-    return <UserEditDialog user={user} />;
+-  }
+-
+-  return null;
++  return isCurrentUser ? (
++    <UserEditDialog user={user} />
++  ) : (
++    <UserFollowButton targetUserId={user.id} isFollowing={user.isFollowing} />
++  );
+ }
+ 
+ type UserProfileHostStatsProps = {

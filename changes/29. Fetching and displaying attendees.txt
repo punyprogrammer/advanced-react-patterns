@@ -1,0 +1,498 @@
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index 937dd6b..af0b172 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -1,4 +1,4 @@
+-import { LinkIcon, MessageSquare } from "lucide-react";
++import { LinkIcon, MessageSquare, Users } from "lucide-react";
+ 
+ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { Button } from "@/features/shared/components/ui/Button";
+@@ -119,7 +119,18 @@ function ExperienceCardMetricButtons({
+   experience,
+ }: ExperienceCardMetricButtonsProps) {
+   return (
+-    <div className="flex items-center gap-2">
++    <div className="flex items-center gap-4">
++      <Button variant="link" asChild>
++        <Link
++          to="/experiences/$experienceId/attendees"
++          params={{ experienceId: experience.id }}
++          variant="ghost"
++        >
++          <Users className="h-5 w-5" />
++          <span>{experience.attendeesCount}</span>
++        </Link>
++      </Button>
++
+       <Button variant="link" asChild>
+         <Link
+           to="/experiences/$experienceId"
+diff --git a/client/src/features/experiences/components/ExperienceDetails.tsx b/client/src/features/experiences/components/ExperienceDetails.tsx
+index 7d2a57a..bcd53bb 100644
+--- a/client/src/features/experiences/components/ExperienceDetails.tsx
++++ b/client/src/features/experiences/components/ExperienceDetails.tsx
+@@ -4,6 +4,7 @@ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
++import { UserAvatarList } from "@/features/users/components/UserAvatarList";
+ import { router } from "@/router";
+ 
+ import { ExperienceForDetails } from "../types";
+@@ -23,6 +24,9 @@ export function ExperienceDetails({ experience }: ExperienceDetailsProps) {
+         <ExperienceDetailsContent experience={experience} />
+         <ExperienceDetailsMeta experience={experience} />
+         <ExperienceDetailsActionButtons experience={experience} />
++        <div className="border-t-2 border-neutral-200 pt-4 dark:border-neutral-800">
++          <ExperienceDetailsAttendees experience={experience} />
++        </div>
+       </div>
+     </Card>
+   );
+@@ -94,6 +98,46 @@ function ExperienceDetailsMeta({ experience }: ExperienceDetailsMetaProps) {
+   );
+ }
+ 
++type ExperienceDetailsAttendeesProps = Pick<
++  ExperienceDetailsProps,
++  "experience"
++>;
++
++function ExperienceDetailsAttendees({
++  experience,
++}: ExperienceDetailsAttendeesProps) {
++  return (
++    <div className="space-y-4">
++      <div className="space-y-2">
++        <h3 className="font-medium">Host</h3>
++        <UserAvatarList users={[experience.user]} totalCount={1} />
++      </div>
++
++      <div className="space-y-2">
++        <Link
++          to="/experiences/$experienceId/attendees"
++          params={{ experienceId: experience.id }}
++          variant="secondary"
++        >
++          <h3 className="font-medium">
++            Attendees ({experience.attendeesCount})
++          </h3>
++        </Link>
++        {experience.attendeesCount > 0 ? (
++          <UserAvatarList
++            users={experience.attendees}
++            totalCount={experience.attendeesCount}
++          />
++        ) : (
++          <p className="text-neutral-600 dark:text-neutral-400">
++            Be the first to attend!
++          </p>
++        )}
++      </div>
++    </div>
++  );
++}
++
+ type ExperienceDetailsActionButtonsProps = Pick<
+   ExperienceDetailsProps,
+   "experience"
+diff --git a/client/src/features/experiences/hooks/useExperienceMutations.ts b/client/src/features/experiences/hooks/useExperienceMutations.ts
+index 7d40da9..a299276 100644
+--- a/client/src/features/experiences/hooks/useExperienceMutations.ts
++++ b/client/src/features/experiences/hooks/useExperienceMutations.ts
+@@ -1,6 +1,7 @@
+-import { Experience } from "@advanced-react/server/database/schema";
++import { Experience, User } from "@advanced-react/server/database/schema";
+ import { useParams, useSearch } from "@tanstack/react-router";
+ 
++import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { useToast } from "@/features/shared/hooks/useToast";
+ import { trpc } from "@/router";
+ 
+@@ -18,6 +19,7 @@ export function useExperienceMutations(
+ ) {
+   const { toast } = useToast();
+   const utils = trpc.useUtils();
++  const { currentUser } = useCurrentUser();
+ 
+   const { userId: pathUserId } = useParams({ strict: false });
+ 
+@@ -74,11 +76,17 @@ export function useExperienceMutations(
+       function updateExperience<
+         T extends {
+           isAttending: boolean;
++          attendeesCount: number;
++          attendees?: User[];
+         },
+       >(oldData: T) {
+         return {
+           ...oldData,
+           isAttending: true,
++          attendeesCount: oldData.attendeesCount + 1,
++          ...(oldData.attendees && {
++            attendees: [currentUser, ...oldData.attendees],
++          }),
+         };
+       }
+ 
+@@ -201,11 +209,19 @@ export function useExperienceMutations(
+       function updateExperience<
+         T extends {
+           isAttending: boolean;
++          attendeesCount: number;
++          attendees?: User[];
+         },
+       >(oldData: T) {
+         return {
+           ...oldData,
+           isAttending: false,
++          attendeesCount: Math.max(0, oldData.attendeesCount - 1),
++          ...(oldData.attendees && {
++            attendees: oldData.attendees.filter(
++              (a) => a.id !== currentUser?.id,
++            ),
++          }),
+         };
+       }
+ 
+diff --git a/client/src/features/experiences/types.ts b/client/src/features/experiences/types.ts
+index fd9c341..c12992b 100644
+--- a/client/src/features/experiences/types.ts
++++ b/client/src/features/experiences/types.ts
+@@ -12,10 +12,21 @@ type ExperienceWithCommentsCount = Experience & {
+   commentsCount: number;
+ };
+ 
++type ExperienceWithAttendeesCount = Experience & {
++  attendeesCount: number;
++};
++
++type ExperienceWithAttendees = Experience & {
++  attendees: User[];
++};
++
+ export type ExperienceForList = ExperienceWithUser &
+   ExperienceWithUserContext &
+-  ExperienceWithCommentsCount;
++  ExperienceWithCommentsCount &
++  ExperienceWithAttendeesCount;
+ 
+ export type ExperienceForDetails = ExperienceWithUser &
+   ExperienceWithUserContext &
+-  ExperienceWithCommentsCount;
++  ExperienceWithCommentsCount &
++  ExperienceWithAttendeesCount &
++  ExperienceWithAttendees;
+diff --git a/client/src/features/users/components/UserAvatarList.tsx b/client/src/features/users/components/UserAvatarList.tsx
+new file mode 100644
+index 0000000..13a8594
+--- /dev/null
++++ b/client/src/features/users/components/UserAvatarList.tsx
+@@ -0,0 +1,40 @@
++import { User } from "@advanced-react/server/database/schema";
++
++import Link from "@/features/shared/components/ui/Link";
++
++import { UserAvatar } from "./UserAvatar";
++
++type UserAvatarListProps = {
++  users: User[];
++  totalCount: number;
++  limit?: number;
++};
++
++export function UserAvatarList({
++  users,
++  totalCount,
++  limit = 5,
++}: UserAvatarListProps) {
++  const displayedUsers = users.slice(0, limit);
++  const remainingCount = totalCount - limit;
++
++  return (
++    <div className="flex flex-wrap gap-2">
++      {displayedUsers.map((user) => (
++        <Link
++          key={user.id}
++          to="/users/$userId"
++          params={{ userId: user.id }}
++          className="hover:opacity-80"
++        >
++          <UserAvatar user={user} showName={false} />
++        </Link>
++      ))}
++      {remainingCount > 0 && (
++        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-100 text-sm font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
++          +{remainingCount}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/features/users/components/UserCard.tsx b/client/src/features/users/components/UserCard.tsx
+new file mode 100644
+index 0000000..1439269
+--- /dev/null
++++ b/client/src/features/users/components/UserCard.tsx
+@@ -0,0 +1,20 @@
++import { User } from "@advanced-react/server/database/schema";
++
++import Card from "@/features/shared/components/ui/Card";
++import Link from "@/features/shared/components/ui/Link";
++
++import { UserAvatar } from "./UserAvatar";
++
++type UserCardProps = {
++  user: User;
++};
++
++export function UserCard({ user }: UserCardProps) {
++  return (
++    <Card className="flex items-center justify-between">
++      <Link to="/users/$userId" params={{ userId: user.id }}>
++        <UserAvatar user={user} />
++      </Link>
++    </Card>
++  );
++}
+diff --git a/client/src/features/users/components/UserList.tsx b/client/src/features/users/components/UserList.tsx
+new file mode 100644
+index 0000000..1c2fb56
+--- /dev/null
++++ b/client/src/features/users/components/UserList.tsx
+@@ -0,0 +1,29 @@
++import Spinner from "@/features/shared/components/ui/Spinner";
++
++import { UserForList } from "../types";
++import { UserCard } from "./UserCard";
++
++type UserListProps = {
++  users: UserForList[];
++  isLoading?: boolean;
++};
++
++export function UserList({ users, isLoading }: UserListProps) {
++  return (
++    <div className="flex flex-col gap-4">
++      {users.map((user) => (
++        <UserCard key={user.id} user={user} />
++      ))}
++      {isLoading && (
++        <div className="flex justify-center py-4">
++          <Spinner />
++        </div>
++      )}
++      {!isLoading && users.length === 0 && (
++        <div className="flex justify-center py-4">
++          <p>No users found</p>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/features/users/types.ts b/client/src/features/users/types.ts
+index b77e666..0819c82 100644
+--- a/client/src/features/users/types.ts
++++ b/client/src/features/users/types.ts
+@@ -4,4 +4,6 @@ type UserWithHostedExperiences = User & {
+   hostedExperiencesCount: number;
+ };
+ 
++export type UserForList = User;
++
+ export type UserForDetails = UserWithHostedExperiences;
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 51d0cb3..11dd3b2 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -19,6 +19,7 @@ import { Route as IndexImport } from './routes/index'
+ import { Route as UsersUserIdImport } from './routes/users/$userId'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+ import { Route as ExperiencesExperienceIdEditImport } from './routes/experiences/$experienceId/edit'
++import { Route as ExperiencesExperienceIdAttendeesImport } from './routes/experiences/$experienceId/attendees'
+ 
+ // Create/Update Routes
+ 
+@@ -72,6 +73,13 @@ const ExperiencesExperienceIdEditRoute =
+     getParentRoute: () => rootRoute,
+   } as any)
+ 
++const ExperiencesExperienceIdAttendeesRoute =
++  ExperiencesExperienceIdAttendeesImport.update({
++    id: '/experiences/$experienceId/attendees',
++    path: '/experiences/$experienceId/attendees',
++    getParentRoute: () => rootRoute,
++  } as any)
++
+ // Populate the FileRoutesByPath interface
+ 
+ declare module '@tanstack/react-router' {
+@@ -118,6 +126,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof UsersUserIdImport
+       parentRoute: typeof rootRoute
+     }
++    '/experiences/$experienceId/attendees': {
++      id: '/experiences/$experienceId/attendees'
++      path: '/experiences/$experienceId/attendees'
++      fullPath: '/experiences/$experienceId/attendees'
++      preLoaderRoute: typeof ExperiencesExperienceIdAttendeesImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/edit': {
+       id: '/experiences/$experienceId/edit'
+       path: '/experiences/$experienceId/edit'
+@@ -144,6 +159,7 @@ export interface FileRoutesByFullPath {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+@@ -155,6 +171,7 @@ export interface FileRoutesByTo {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+@@ -167,6 +184,7 @@ export interface FileRoutesById {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
+ }
+@@ -180,6 +198,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId'
+   fileRoutesByTo: FileRoutesByTo
+@@ -190,6 +209,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId'
+   id:
+@@ -200,6 +220,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId/'
+   fileRoutesById: FileRoutesById
+@@ -212,6 +233,7 @@ export interface RootRouteChildren {
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
+   UsersUserIdRoute: typeof UsersUserIdRoute
++  ExperiencesExperienceIdAttendeesRoute: typeof ExperiencesExperienceIdAttendeesRoute
+   ExperiencesExperienceIdEditRoute: typeof ExperiencesExperienceIdEditRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
+ }
+@@ -223,6 +245,7 @@ const rootRouteChildren: RootRouteChildren = {
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
+   UsersUserIdRoute: UsersUserIdRoute,
++  ExperiencesExperienceIdAttendeesRoute: ExperiencesExperienceIdAttendeesRoute,
+   ExperiencesExperienceIdEditRoute: ExperiencesExperienceIdEditRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
+ }
+@@ -243,6 +266,7 @@ export const routeTree = rootRoute
+         "/search",
+         "/settings",
+         "/users/$userId",
++        "/experiences/$experienceId/attendees",
+         "/experiences/$experienceId/edit",
+         "/experiences/$experienceId/"
+       ]
+@@ -265,6 +289,9 @@ export const routeTree = rootRoute
+     "/users/$userId": {
+       "filePath": "users/$userId.tsx"
+     },
++    "/experiences/$experienceId/attendees": {
++      "filePath": "experiences/$experienceId/attendees.tsx"
++    },
+     "/experiences/$experienceId/edit": {
+       "filePath": "experiences/$experienceId/edit.tsx"
+     },
+diff --git a/client/src/routes/experiences/$experienceId/attendees.tsx b/client/src/routes/experiences/$experienceId/attendees.tsx
+new file mode 100644
+index 0000000..781b041
+--- /dev/null
++++ b/client/src/routes/experiences/$experienceId/attendees.tsx
+@@ -0,0 +1,66 @@
++import { createFileRoute, notFound } from "@tanstack/react-router";
++import { z } from "zod";
++
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { UserList } from "@/features/users/components/UserList";
++import { isTRPCClientError, trpc } from "@/router";
++
++export const Route = createFileRoute("/experiences/$experienceId/attendees")({
++  params: {
++    parse: (params) => ({
++      experienceId: z.coerce.number().parse(params.experienceId),
++    }),
++  },
++  loader: async ({ params, context: { trpcQueryUtils } }) => {
++    try {
++      await Promise.all([
++        trpcQueryUtils.experiences.byId.ensureData({
++          id: params.experienceId,
++        }),
++        trpcQueryUtils.users.experienceAttendees.prefetchInfinite({
++          experienceId: params.experienceId,
++        }),
++      ]);
++    } catch (error) {
++      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
++        throw notFound();
++      }
++
++      throw error;
++    }
++  },
++  component: ExperienceAttendeesPage,
++});
++
++function ExperienceAttendeesPage() {
++  const { experienceId } = Route.useParams();
++
++  const [experience] = trpc.experiences.byId.useSuspenseQuery({
++    id: experienceId,
++  });
++
++  const [{ pages }, attendeesQuery] =
++    trpc.users.experienceAttendees.useSuspenseInfiniteQuery(
++      { experienceId },
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
++
++  const totalAttendees = pages[0].attendeesCount;
++
++  return (
++    <main className="space-y-4">
++      <h1 className="text-2xl font-bold">Attendees for "{experience.title}"</h1>
++      <div className="space-y-2">
++        <h2 className="font-medium">Attendees ({totalAttendees})</h2>
++        <InfiniteScroll onLoadMore={attendeesQuery.fetchNextPage}>
++          <UserList
++            users={pages.flatMap((page) => page.attendees)}
++            isLoading={attendeesQuery.isFetchingNextPage}
++          />
++        </InfiniteScroll>
++      </div>
++    </main>
++  );
++}

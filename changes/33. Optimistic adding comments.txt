@@ -1,0 +1,274 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+index ad263a5..0b11d96 100644
+--- a/client/src/features/comments/components/CommentCard.tsx
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -16,7 +16,7 @@ import { useToast } from "@/features/shared/hooks/useToast";
+ import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { trpc } from "@/router";
+ 
+-import { CommentForList } from "../types";
++import { CommentForList, CommentOptimistic } from "../types";
+ import { CommentEditForm } from "./CommentEditForm";
+ 
+ type CommentCardProps = {
+@@ -108,14 +108,23 @@ function CommentCardButtons({
+   return (
+     <div className="flex gap-4">
+       {isCommentOwner && (
+-        <Button variant="link" onClick={() => setIsEditing(true)}>
++        <Button
++          variant="link"
++          onClick={() => setIsEditing(true)}
++          disabled={(comment as CommentOptimistic).optimistic}
++        >
+           Edit
+         </Button>
+       )}
+       {(isCommentOwner || isExperienceOwner) && (
+         <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+           <DialogTrigger asChild>
+-            <Button variant="destructive-link">Delete</Button>
++            <Button
++              variant="destructive-link"
++              disabled={(comment as CommentOptimistic).optimistic}
++            >
++              Delete
++            </Button>
+           </DialogTrigger>
+           <DialogContent>
+             <DialogHeader>
+diff --git a/client/src/features/comments/components/CommentCreateForm.tsx b/client/src/features/comments/components/CommentCreateForm.tsx
+index 7bd7a41..79c01b8 100644
+--- a/client/src/features/comments/components/CommentCreateForm.tsx
++++ b/client/src/features/comments/components/CommentCreateForm.tsx
+@@ -17,13 +17,15 @@ import { TextArea } from "@/features/shared/components/ui/TextArea";
+ import { useToast } from "@/features/shared/hooks/useToast";
+ import { trpc } from "@/router";
+ 
++import { CommentOptimistic } from "../types";
++
+ type CommentCreateFormData = z.infer<typeof commentValidationSchema>;
+ 
+ type CommentCreateFormProps = {
+-  experienceId: Experience["id"];
++  experience: Experience;
+ };
+ 
+-export function CommentCreateForm({ experienceId }: CommentCreateFormProps) {
++export function CommentCreateForm({ experience }: CommentCreateFormProps) {
+   const { toast } = useToast();
+   const utils = trpc.useUtils();
+   const { currentUser } = useCurrentUser();
+@@ -36,21 +38,89 @@ export function CommentCreateForm({ experienceId }: CommentCreateFormProps) {
+   });
+ 
+   const addCommentMutation = trpc.comments.add.useMutation({
+-    onSuccess: async ({ experienceId }) => {
++    onMutate: async ({ content, experienceId }) => {
++      if (!currentUser) {
++        return;
++      }
++
++      form.reset();
++
+       await Promise.all([
+-        utils.comments.byExperienceId.invalidate({
++        utils.comments.byExperienceId.cancel({
+           experienceId,
+         }),
+-        utils.experiences.feed.invalidate({}),
++        utils.experiences.byId.cancel({
++          id: experienceId,
++        }),
+       ]);
+ 
+-      form.reset();
++      const previousData = {
++        byExperienceId: utils.comments.byExperienceId.getData({
++          experienceId,
++        }),
++        experienceById: utils.experiences.byId.getData({ id: experienceId }),
++      };
+ 
+-      toast({
+-        title: "Comment added successfully",
++      const optimisticComment: CommentOptimistic = {
++        id: Math.random(),
++        optimistic: true,
++        content: content,
++        experienceId,
++        experience,
++        userId: currentUser.id,
++        user: currentUser,
++        createdAt: new Date().toISOString(),
++        updatedAt: new Date().toISOString(),
++      };
++
++      utils.comments.byExperienceId.setData(
++        { experienceId: experience.id },
++        // @ts-expect-error - TODO: Fix when implementing liking comments
++        (oldData) => {
++          if (!oldData) {
++            return;
++          }
++
++          return [optimisticComment, ...oldData];
++        },
++      );
++
++      utils.experiences.byId.setData({ id: experience.id }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          commentsCount: oldData.commentsCount + 1,
++        };
++      });
++
++      const { dismiss } = toast({
++        title: "Comment added",
++        description: "Your comment has been added",
+       });
++
++      return { dismiss, previousData };
+     },
+-    onError: (error) => {
++    onSuccess: async ({ experienceId }) => {
++      await utils.comments.byExperienceId.invalidate({
++        experienceId,
++      });
++    },
++    onError: (error, { experienceId }, context) => {
++      context?.dismiss?.();
++
++      utils.comments.byExperienceId.setData(
++        { experienceId },
++        context?.previousData.byExperienceId,
++      );
++
++      utils.experiences.byId.setData(
++        { id: experienceId },
++        context?.previousData.experienceById,
++      );
++
+       toast({
+         title: "Failed to add comment",
+         description: error.message,
+@@ -62,7 +132,7 @@ export function CommentCreateForm({ experienceId }: CommentCreateFormProps) {
+   const handleSubmit = form.handleSubmit((data) => {
+     addCommentMutation.mutate({
+       content: data.content,
+-      experienceId,
++      experienceId: experience.id,
+     });
+   });
+ 
+diff --git a/client/src/features/comments/components/CommentList.tsx b/client/src/features/comments/components/CommentList.tsx
+index 0d903d0..cdae444 100644
+--- a/client/src/features/comments/components/CommentList.tsx
++++ b/client/src/features/comments/components/CommentList.tsx
+@@ -1,17 +1,13 @@
+-import Spinner from "@/features/shared/components/ui/Spinner";
+-
+ import { CommentForList } from "../types";
+ import { CommentCard } from "./CommentCard";
+ 
+ type CommentListProps = {
+   comments: CommentForList[];
+-  isLoading: boolean;
+   noCommentsMessage?: string;
+ };
+ 
+ export default function CommentList({
+   comments,
+-  isLoading,
+   noCommentsMessage = "No comments yet",
+ }: CommentListProps) {
+   return (
+@@ -19,12 +15,7 @@ export default function CommentList({
+       {comments.map((comment) => (
+         <CommentCard key={comment.id} comment={comment} />
+       ))}
+-      {isLoading && (
+-        <div className="flex justify-center">
+-          <Spinner />
+-        </div>
+-      )}
+-      {!isLoading && comments.length === 0 && (
++      {comments.length === 0 && (
+         <div className="flex justify-center">{noCommentsMessage}</div>
+       )}
+     </div>
+diff --git a/client/src/features/comments/components/CommentsSection.tsx b/client/src/features/comments/components/CommentsSection.tsx
+index 97fefa8..53c7999 100644
+--- a/client/src/features/comments/components/CommentsSection.tsx
++++ b/client/src/features/comments/components/CommentsSection.tsx
+@@ -2,6 +2,7 @@ import { Experience } from "@advanced-react/server/features/experience/models";
+ 
+ import { ErrorComponent } from "@/features/shared/components/ErrorComponent";
+ import Card from "@/features/shared/components/ui/Card";
++import Spinner from "@/features/shared/components/ui/Spinner";
+ import { trpc } from "@/router";
+ 
+ import { CommentCreateForm } from "./CommentCreateForm";
+@@ -16,14 +17,11 @@ export function CommentsSection({
+   experienceId,
+   commentsCount,
+ }: CommentsSectionProps) {
+-  const commentsQuery = trpc.comments.byExperienceId.useQuery(
+-    { experienceId },
+-    {
+-      enabled: commentsCount > 0,
+-    },
+-  );
++  const commentsQuery = trpc.comments.byExperienceId.useQuery({ experienceId });
++
++  const experienceQuery = trpc.experiences.byId.useQuery({ id: experienceId });
+ 
+-  if (commentsQuery.error) {
++  if (commentsQuery.error || experienceQuery.error) {
+     return <ErrorComponent />;
+   }
+ 
+@@ -31,14 +29,18 @@ export function CommentsSection({
+     <div className="space-y-4">
+       <h3 className="font-semibold">Comments ({commentsCount})</h3>
+ 
+-      <Card>
+-        <CommentCreateForm experienceId={experienceId} />
+-      </Card>
+-
+-      <CommentList
+-        comments={commentsQuery.data ?? []}
+-        isLoading={commentsQuery.isLoading}
+-      />
++      {commentsQuery.isPending || experienceQuery.isPending ? (
++        <div className="flex justify-center py-4">
++          <Spinner />
++        </div>
++      ) : (
++        <>
++          <Card>
++            <CommentCreateForm experience={experienceQuery.data} />
++          </Card>
++          <CommentList comments={commentsQuery.data} />
++        </>
++      )}
+     </div>
+   );
+ }
+diff --git a/client/src/features/comments/types.ts b/client/src/features/comments/types.ts
+index 36f6d28..0e21f25 100644
+--- a/client/src/features/comments/types.ts
++++ b/client/src/features/comments/types.ts
+@@ -13,3 +13,8 @@ type CommentWithExperience = Comment & {
+ };
+ 
+ export type CommentForList = CommentWithUser & CommentWithExperience;
++
++export type CommentOptimistic = CommentWithUser &
++  CommentWithExperience & {
++    optimistic: true;
++  };

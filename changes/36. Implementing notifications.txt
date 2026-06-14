@@ -1,0 +1,404 @@
+diff --git a/client/src/features/notifications/components/NotificationCard.tsx b/client/src/features/notifications/components/NotificationCard.tsx
+new file mode 100644
+index 0000000..cc7bc99
+--- /dev/null
++++ b/client/src/features/notifications/components/NotificationCard.tsx
+@@ -0,0 +1,114 @@
++import { LinkProps } from "@tanstack/react-router";
++
++import Card from "@/features/shared/components/ui/Card";
++import Link from "@/features/shared/components/ui/Link";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { trpc } from "@/router";
++
++import { NotificationForList } from "../types";
++
++type NotificationCardProps = {
++  notification: NotificationForList;
++};
++
++export function NotificationCard({ notification }: NotificationCardProps) {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  let linkProps: Pick<LinkProps, "to" | "params"> | undefined;
++
++  const markAsRead = trpc.notifications.markAsRead.useMutation({
++    onMutate: async ({ id }) => {
++      await utils.notifications.feed.cancel();
++      await utils.notifications.unreadCount.cancel();
++
++      const previousData = {
++        feed: utils.notifications.feed.getInfiniteData(),
++        unreadCount: utils.notifications.unreadCount.getData(),
++      };
++
++      utils.notifications.feed.setInfiniteData({}, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return {
++          ...oldData,
++          pages: oldData.pages.map((page) => ({
++            ...page,
++            notifications: page.notifications.map((n) =>
++              n.id === id ? { ...n, read: true } : n,
++            ),
++          })),
++        };
++      });
++
++      utils.notifications.unreadCount.setData(undefined, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return Math.max(oldData - 1, 0);
++      });
++
++      return { previousData };
++    },
++    onError: (error, _, context) => {
++      utils.notifications.feed.setInfiniteData({}, context?.previousData.feed);
++
++      utils.notifications.unreadCount.setData(
++        undefined,
++        context?.previousData.unreadCount,
++      );
++
++      toast({
++        title: "Error marking as read",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  if (
++    [
++      "user_commented_experience",
++      "user_attending_experience",
++      "user_unattending_experience",
++    ].includes(notification.type) &&
++    notification.experienceId
++  ) {
++    linkProps = {
++      to: "/experiences/$experienceId",
++      params: { experienceId: notification.experienceId },
++    };
++  } else if (notification.type === "user_followed_user") {
++    linkProps = {
++      to: "/users/$userId",
++      params: { userId: notification.fromUserId },
++    };
++  }
++
++  return (
++    <Link
++      {...linkProps}
++      variant="ghost"
++      onClick={() =>
++        !notification.read && markAsRead.mutate({ id: notification.id })
++      }
++    >
++      <Card className="flex w-full items-center justify-between gap-2 hover:bg-neutral-50 dark:hover:bg-neutral-800">
++        <div>
++          <p className="text-gray-800 dark:text-gray-200">
++            {notification.content}
++          </p>
++          <p className="text-sm text-gray-500">
++            {new Date(notification.createdAt).toLocaleDateString()}
++          </p>
++        </div>
++        {!notification.read && (
++          <div className="h-2 w-2 rounded-full bg-red-500" />
++        )}
++      </Card>
++    </Link>
++  );
++}
+diff --git a/client/src/features/notifications/components/NotificationList.tsx b/client/src/features/notifications/components/NotificationList.tsx
+new file mode 100644
+index 0000000..fbc9ab8
+--- /dev/null
++++ b/client/src/features/notifications/components/NotificationList.tsx
+@@ -0,0 +1,32 @@
++import Spinner from "@/features/shared/components/ui/Spinner";
++
++import { NotificationForList } from "../types";
++import { NotificationCard } from "./NotificationCard";
++
++type NotificationListProps = {
++  notifications: NotificationForList[];
++  isLoading?: boolean;
++};
++
++export default function NotificationList({
++  notifications,
++  isLoading,
++}: NotificationListProps) {
++  return (
++    <div className="flex flex-col gap-4">
++      {notifications.map((notification) => (
++        <NotificationCard key={notification.id} notification={notification} />
++      ))}
++
++      {isLoading && (
++        <div className="flex justify-center py-4">
++          <Spinner />
++        </div>
++      )}
++
++      {!isLoading && notifications.length === 0 && (
++        <div className="flex justify-center py-4">No notifications yet</div>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/features/notifications/types.ts b/client/src/features/notifications/types.ts
+new file mode 100644
+index 0000000..57707c4
+--- /dev/null
++++ b/client/src/features/notifications/types.ts
+@@ -0,0 +1,7 @@
++import { Notification } from "@advanced-react/server/database/schema";
++
++type NotificationWithContent = Notification & {
++  content: string;
++};
++
++export type NotificationForList = NotificationWithContent;
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index 8fe3eff..59ce302 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,6 +1,8 @@
+-import { Home, Search, Settings, User } from "lucide-react";
++import { Bell, Home, Search, Settings, User } from "lucide-react";
+ 
+ import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
++import { cn } from "@/lib/utils/cn";
++import { trpc } from "@/router";
+ 
+ import { ThemeToggle } from "./ThemeToggle";
+ import Link from "./ui/Link";
+@@ -8,6 +10,10 @@ import Link from "./ui/Link";
+ export default function Navigation() {
+   const { currentUser } = useCurrentUser();
+ 
++  const unreadCountQuery = trpc.notifications.unreadCount.useQuery(undefined, {
++    enabled: !!currentUser,
++  });
++
+   const navLinkClassName =
+     "rounded-lg p-2 text-lg hover:bg-neutral-100 dark:hover:bg-neutral-800";
+ 
+@@ -35,6 +41,28 @@ export default function Navigation() {
+         Search
+       </Link>
+ 
++      {currentUser && (
++        <Link
++          to="/notifications"
++          variant="ghost"
++          className={cn(
++            navLinkClassName,
++            "relative flex items-center justify-between gap-2",
++          )}
++          activeProps={{ className: activeNavLinkClassName }}
++        >
++          <div className="flex items-center gap-2">
++            <Bell className="h-6 w-6" />
++            Notifications
++          </div>
++          {unreadCountQuery.data && unreadCountQuery.data > 0 ? (
++            <div className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white">
++              {unreadCountQuery.data}
++            </div>
++          ) : undefined}
++        </Link>
++      )}
++
+       {currentUser && (
+         <Link
+           to="/users/$userId"
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 8100475..85c7818 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -16,6 +16,7 @@ import { Route as SearchImport } from './routes/search'
+ import { Route as RegisterImport } from './routes/register'
+ import { Route as LoginImport } from './routes/login'
+ import { Route as IndexImport } from './routes/index'
++import { Route as NotificationsIndexImport } from './routes/notifications/index'
+ import { Route as UsersUserIdIndexImport } from './routes/users/$userId/index'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+ import { Route as UsersUserIdFollowingImport } from './routes/users/$userId/following'
+@@ -55,6 +56,12 @@ const IndexRoute = IndexImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const NotificationsIndexRoute = NotificationsIndexImport.update({
++  id: '/notifications/',
++  path: '/notifications/',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const UsersUserIdIndexRoute = UsersUserIdIndexImport.update({
+   id: '/users/$userId/',
+   path: '/users/$userId/',
+@@ -133,6 +140,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof SettingsImport
+       parentRoute: typeof rootRoute
+     }
++    '/notifications/': {
++      id: '/notifications/'
++      path: '/notifications'
++      fullPath: '/notifications'
++      preLoaderRoute: typeof NotificationsIndexImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/attendees': {
+       id: '/experiences/$experienceId/attendees'
+       path: '/experiences/$experienceId/attendees'
+@@ -186,6 +200,7 @@ export interface FileRoutesByFullPath {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/notifications': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/users/$userId/followers': typeof UsersUserIdFollowersRoute
+@@ -200,6 +215,7 @@ export interface FileRoutesByTo {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/notifications': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/users/$userId/followers': typeof UsersUserIdFollowersRoute
+@@ -215,6 +231,7 @@ export interface FileRoutesById {
+   '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
++  '/notifications/': typeof NotificationsIndexRoute
+   '/experiences/$experienceId/attendees': typeof ExperiencesExperienceIdAttendeesRoute
+   '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/users/$userId/followers': typeof UsersUserIdFollowersRoute
+@@ -231,6 +248,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/notifications'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/users/$userId/followers'
+@@ -244,6 +262,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/notifications'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/users/$userId/followers'
+@@ -257,6 +276,7 @@ export interface FileRouteTypes {
+     | '/register'
+     | '/search'
+     | '/settings'
++    | '/notifications/'
+     | '/experiences/$experienceId/attendees'
+     | '/experiences/$experienceId/edit'
+     | '/users/$userId/followers'
+@@ -272,6 +292,7 @@ export interface RootRouteChildren {
+   RegisterRoute: typeof RegisterRoute
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
++  NotificationsIndexRoute: typeof NotificationsIndexRoute
+   ExperiencesExperienceIdAttendeesRoute: typeof ExperiencesExperienceIdAttendeesRoute
+   ExperiencesExperienceIdEditRoute: typeof ExperiencesExperienceIdEditRoute
+   UsersUserIdFollowersRoute: typeof UsersUserIdFollowersRoute
+@@ -286,6 +307,7 @@ const rootRouteChildren: RootRouteChildren = {
+   RegisterRoute: RegisterRoute,
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
++  NotificationsIndexRoute: NotificationsIndexRoute,
+   ExperiencesExperienceIdAttendeesRoute: ExperiencesExperienceIdAttendeesRoute,
+   ExperiencesExperienceIdEditRoute: ExperiencesExperienceIdEditRoute,
+   UsersUserIdFollowersRoute: UsersUserIdFollowersRoute,
+@@ -309,6 +331,7 @@ export const routeTree = rootRoute
+         "/register",
+         "/search",
+         "/settings",
++        "/notifications/",
+         "/experiences/$experienceId/attendees",
+         "/experiences/$experienceId/edit",
+         "/users/$userId/followers",
+@@ -332,6 +355,9 @@ export const routeTree = rootRoute
+     "/settings": {
+       "filePath": "settings.tsx"
+     },
++    "/notifications/": {
++      "filePath": "notifications/index.tsx"
++    },
+     "/experiences/$experienceId/attendees": {
+       "filePath": "experiences/$experienceId/attendees.tsx"
+     },
+diff --git a/client/src/routes/notifications/index.tsx b/client/src/routes/notifications/index.tsx
+new file mode 100644
+index 0000000..7cc940d
+--- /dev/null
++++ b/client/src/routes/notifications/index.tsx
+@@ -0,0 +1,39 @@
++import { createFileRoute, redirect } from "@tanstack/react-router";
++
++import NotificationList from "@/features/notifications/components/NotificationList";
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { trpc } from "@/router";
++
++export const Route = createFileRoute("/notifications/")({
++  loader: async ({ context: { trpcQueryUtils } }) => {
++    const { currentUser } = await trpcQueryUtils.auth.currentUser.ensureData();
++
++    if (!currentUser) {
++      return redirect({ to: "/login" });
++    }
++
++    await trpcQueryUtils.notifications.feed.prefetchInfinite({});
++  },
++  component: NotificationsPage,
++});
++
++function NotificationsPage() {
++  const [{ pages }, notificationsQuery] =
++    trpc.notifications.feed.useSuspenseInfiniteQuery(
++      {},
++      {
++        getNextPageParam: (lastPage) => lastPage.nextCursor,
++      },
++    );
++
++  return (
++    <main className="space-y-4">
++      <InfiniteScroll onLoadMore={notificationsQuery.fetchNextPage}>
++        <NotificationList
++          notifications={pages.flatMap((page) => page.notifications)}
++          isLoading={notificationsQuery.isFetchingNextPage}
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}
+diff --git a/client/src/routes/settings.tsx b/client/src/routes/settings.tsx
+index de71055..bd82053 100644
+--- a/client/src/routes/settings.tsx
++++ b/client/src/routes/settings.tsx
+@@ -28,6 +28,8 @@ function SettingsPage() {
+     onSuccess: async () => {
+       await utils.auth.currentUser.invalidate();
+ 
++      await utils.notifications.unreadCount.reset();
++
+       router.navigate({ to: "/login" });
+ 
+       toast({

@@ -1,0 +1,169 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+new file mode 100644
+index 0000000..bc901b2
+--- /dev/null
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -0,0 +1,35 @@
++import Card from "@/features/shared/components/ui/Card";
++
++import { CommentForList } from "../types";
++
++type CommentCardProps = {
++  comment: CommentForList;
++};
++
++export function CommentCard({ comment }: CommentCardProps) {
++  return (
++    <Card className="space-y-4">
++      <CommentCardHeader comment={comment} />
++      <CommentCardContent comment={comment} />
++    </Card>
++  );
++}
++
++type CommentCardHeaderProps = Pick<CommentCardProps, "comment">;
++
++function CommentCardHeader({ comment }: CommentCardHeaderProps) {
++  return (
++    <div className="flex items-center gap-2">
++      <div>{comment.user.name}</div>
++      <time className="text-sm text-neutral-500">
++        · {new Date(comment.createdAt).toLocaleDateString()}
++      </time>
++    </div>
++  );
++}
++
++type CommentCardContentProps = Pick<CommentCardProps, "comment">;
++
++function CommentCardContent({ comment }: CommentCardContentProps) {
++  return <p>{comment.content}</p>;
++}
+diff --git a/client/src/features/comments/components/CommentList.tsx b/client/src/features/comments/components/CommentList.tsx
+new file mode 100644
+index 0000000..0d903d0
+--- /dev/null
++++ b/client/src/features/comments/components/CommentList.tsx
+@@ -0,0 +1,32 @@
++import Spinner from "@/features/shared/components/ui/Spinner";
++
++import { CommentForList } from "../types";
++import { CommentCard } from "./CommentCard";
++
++type CommentListProps = {
++  comments: CommentForList[];
++  isLoading: boolean;
++  noCommentsMessage?: string;
++};
++
++export default function CommentList({
++  comments,
++  isLoading,
++  noCommentsMessage = "No comments yet",
++}: CommentListProps) {
++  return (
++    <div className="space-y-4">
++      {comments.map((comment) => (
++        <CommentCard key={comment.id} comment={comment} />
++      ))}
++      {isLoading && (
++        <div className="flex justify-center">
++          <Spinner />
++        </div>
++      )}
++      {!isLoading && comments.length === 0 && (
++        <div className="flex justify-center">{noCommentsMessage}</div>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/features/comments/components/CommentsSection.tsx b/client/src/features/comments/components/CommentsSection.tsx
+new file mode 100644
+index 0000000..52c0c13
+--- /dev/null
++++ b/client/src/features/comments/components/CommentsSection.tsx
+@@ -0,0 +1,37 @@
++import { Experience } from "@advanced-react/server/features/experience/models";
++
++import { trpc } from "@/trpc";
++
++import CommentList from "./CommentList";
++
++type CommentsSectionProps = {
++  experienceId: Experience["id"];
++  commentsCount: number;
++};
++
++export function CommentsSection({
++  experienceId,
++  commentsCount,
++}: CommentsSectionProps) {
++  const commentsQuery = trpc.comments.byExperienceId.useQuery(
++    { experienceId },
++    {
++      enabled: commentsCount > 0,
++    },
++  );
++
++  if (commentsQuery.error) {
++    return <div>Something went wrong</div>;
++  }
++
++  return (
++    <div className="space-y-4">
++      <h3 className="font-semibold">Comments ({commentsCount})</h3>
++
++      <CommentList
++        comments={commentsQuery.data ?? []}
++        isLoading={commentsQuery.isLoading}
++      />
++    </div>
++  );
++}
+diff --git a/client/src/features/comments/types.ts b/client/src/features/comments/types.ts
+new file mode 100644
+index 0000000..47fcddd
+--- /dev/null
++++ b/client/src/features/comments/types.ts
+@@ -0,0 +1,7 @@
++import { Comment, User } from "@advanced-react/server/database/schema";
++
++type CommentWithUser = Comment & {
++  user: User;
++};
++
++export type CommentForList = CommentWithUser;
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index 31d44f4..fa3a3da 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -1,5 +1,6 @@
+ import { LinkIcon, MessageSquare } from "lucide-react";
+ 
++import { CommentsSection } from "@/features/comments/components/CommentsSection";
+ import Card from "@/features/shared/components/ui/Card";
+ 
+ import { ExperienceForList } from "../types";
+@@ -17,6 +18,10 @@ export function ExperienceCard({ experience }: ExperienceCardProps) {
+         <ExperienceCardContent experience={experience} />
+         <ExperienceCardMeta experience={experience} />
+         <ExperienceCardMetricButtons experience={experience} />
++        <CommentsSection
++          experienceId={experience.id}
++          commentsCount={experience.commentsCount}
++        />
+       </div>
+     </Card>
+   );
+diff --git a/server/features/experience/router.ts b/server/features/experience/router.ts
+index f1b1487..9a138f9 100644
+--- a/server/features/experience/router.ts
++++ b/server/features/experience/router.ts
+@@ -129,7 +129,6 @@ export const experienceRouter = router({
+             },
+           },
+         },
+-        orderBy: desc(experiencesTable.createdAt),
+       });
+ 
+       const commentsCountResults = await Promise.all(

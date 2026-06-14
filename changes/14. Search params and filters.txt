@@ -1,0 +1,285 @@
+diff --git a/client/src/features/experiences/components/ExperienceFilters.tsx b/client/src/features/experiences/components/ExperienceFilters.tsx
+new file mode 100644
+index 0000000..cc4cce5
+--- /dev/null
++++ b/client/src/features/experiences/components/ExperienceFilters.tsx
+@@ -0,0 +1,74 @@
++import {
++  ExperienceFilterParams,
++  experienceFiltersSchema,
++} from "@advanced-react/shared/schema/experience";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { Search } from "lucide-react";
++import { useForm } from "react-hook-form";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import Card from "@/features/shared/components/ui/Card";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import Input from "@/features/shared/components/ui/Input";
++
++type ExperienceFiltersProps = {
++  onFiltersChange: (filters: ExperienceFilterParams) => void;
++  initialFilters?: ExperienceFilterParams;
++};
++
++export function ExperienceFilters({
++  onFiltersChange,
++  initialFilters,
++}: ExperienceFiltersProps) {
++  const form = useForm<ExperienceFilterParams>({
++    resolver: zodResolver(experienceFiltersSchema),
++    defaultValues: initialFilters,
++  });
++
++  const handleSubmit = form.handleSubmit((values) => {
++    const filters: ExperienceFilterParams = {};
++
++    if (values.q?.trim()) {
++      filters.q = values.q.trim();
++    }
++
++    onFiltersChange(filters);
++  });
++
++  return (
++    <Form {...form}>
++      <Card>
++        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
++          <FormField
++            control={form.control}
++            name="q"
++            render={({ field }) => (
++              <FormItem className="flex-1">
++                <FormControl>
++                  <Input
++                    {...field}
++                    type="search"
++                    value={field.value ?? ""}
++                    placeholder="Search experiences..."
++                  />
++                </FormControl>
++                <FormMessage />
++              </FormItem>
++            )}
++          />
++
++          <Button type="submit" disabled={form.formState.isSubmitting}>
++            <Search className="h-4 w-4" />
++            Search
++          </Button>
++        </form>
++      </Card>
++    </Form>
++  );
++}
+diff --git a/client/src/features/shared/components/InfiniteScroll.tsx b/client/src/features/shared/components/InfiniteScroll.tsx
+index 78a01bb..7f98fea 100644
+--- a/client/src/features/shared/components/InfiniteScroll.tsx
++++ b/client/src/features/shared/components/InfiniteScroll.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
+ 
+ type InfiniteScrollProps = {
+   children: React.ReactNode;
+-  onLoadMore: () => void;
++  onLoadMore?: () => void;
+   threshold?: number;
+ };
+ 
+@@ -18,7 +18,7 @@ export function InfiniteScroll({
+       (entries) => {
+         const target = entries[0];
+         if (target.isIntersecting) {
+-          onLoadMore();
++          onLoadMore?.();
+         }
+       },
+       {
+diff --git a/client/src/features/shared/components/Navbar.tsx b/client/src/features/shared/components/Navbar.tsx
+index adbf7cc..25dccb3 100644
+--- a/client/src/features/shared/components/Navbar.tsx
++++ b/client/src/features/shared/components/Navbar.tsx
+@@ -1,4 +1,4 @@
+-import { Home } from "lucide-react";
++import { Home, Search } from "lucide-react";
+ 
+ import { ThemeToggle } from "./ThemeToggle";
+ import Link from "./ui/Link";
+@@ -21,6 +21,16 @@ export default function Navigation() {
+         Home
+       </Link>
+ 
++      <Link
++        to="/search"
++        variant="ghost"
++        className={navLinkClassName}
++        activeProps={{ className: activeNavLinkClassName }}
++      >
++        <Search className="h-6 w-6" />
++        Search
++      </Link>
++
+       <ThemeToggle />
+     </nav>
+   );
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 80213a1..36e1b18 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -11,11 +11,18 @@
+ // Import Routes
+ 
+ import { Route as rootRoute } from './routes/__root'
++import { Route as SearchImport } from './routes/search'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
+ 
+ // Create/Update Routes
+ 
++const SearchRoute = SearchImport.update({
++  id: '/search',
++  path: '/search',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const IndexRoute = IndexImport.update({
+   id: '/',
+   path: '/',
+@@ -40,6 +47,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof IndexImport
+       parentRoute: typeof rootRoute
+     }
++    '/search': {
++      id: '/search'
++      path: '/search'
++      fullPath: '/search'
++      preLoaderRoute: typeof SearchImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/': {
+       id: '/experiences/$experienceId/'
+       path: '/experiences/$experienceId'
+@@ -54,36 +68,41 @@ declare module '@tanstack/react-router' {
+ 
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
++  '/search': typeof SearchRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
++  '/search': typeof SearchRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ export interface FileRoutesById {
+   __root__: typeof rootRoute
+   '/': typeof IndexRoute
++  '/search': typeof SearchRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ export interface FileRouteTypes {
+   fileRoutesByFullPath: FileRoutesByFullPath
+-  fullPaths: '/' | '/experiences/$experienceId'
++  fullPaths: '/' | '/search' | '/experiences/$experienceId'
+   fileRoutesByTo: FileRoutesByTo
+-  to: '/' | '/experiences/$experienceId'
+-  id: '__root__' | '/' | '/experiences/$experienceId/'
++  to: '/' | '/search' | '/experiences/$experienceId'
++  id: '__root__' | '/' | '/search' | '/experiences/$experienceId/'
+   fileRoutesById: FileRoutesById
+ }
+ 
+ export interface RootRouteChildren {
+   IndexRoute: typeof IndexRoute
++  SearchRoute: typeof SearchRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+ const rootRouteChildren: RootRouteChildren = {
+   IndexRoute: IndexRoute,
++  SearchRoute: SearchRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
+ }
+ 
+@@ -98,12 +117,16 @@ export const routeTree = rootRoute
+       "filePath": "__root.tsx",
+       "children": [
+         "/",
++        "/search",
+         "/experiences/$experienceId/"
+       ]
+     },
+     "/": {
+       "filePath": "index.tsx"
+     },
++    "/search": {
++      "filePath": "search.tsx"
++    },
+     "/experiences/$experienceId/": {
+       "filePath": "experiences/$experienceId/index.tsx"
+     }
+diff --git a/client/src/routes/search.tsx b/client/src/routes/search.tsx
+new file mode 100644
+index 0000000..c1036ea
+--- /dev/null
++++ b/client/src/routes/search.tsx
+@@ -0,0 +1,51 @@
++import { experienceFiltersSchema } from "@advanced-react/shared/schema/experience";
++import { createFileRoute, useNavigate } from "@tanstack/react-router";
++
++import { ExperienceFilters } from "@/features/experiences/components/ExperienceFilters";
++import { ExperienceList } from "@/features/experiences/components/ExperienceList";
++import { InfiniteScroll } from "@/features/shared/components/InfiniteScroll";
++import { trpc } from "@/router";
++
++export const Route = createFileRoute("/search")({
++  component: SearchPage,
++  validateSearch: experienceFiltersSchema,
++});
++
++function SearchPage() {
++  const search = Route.useSearch();
++  const navigate = useNavigate({ from: Route.fullPath });
++
++  const experiencesQuery = trpc.experiences.search.useInfiniteQuery(search, {
++    getNextPageParam: (lastPage) => lastPage.nextCursor,
++    enabled: !!search.q,
++  });
++
++  return (
++    <main className="space-y-4">
++      <ExperienceFilters
++        onFiltersChange={(filters) => {
++          navigate({
++            search: filters,
++          });
++        }}
++        initialFilters={search}
++      />
++      <InfiniteScroll
++        onLoadMore={!!search.q ? experiencesQuery.fetchNextPage : undefined}
++      >
++        <ExperienceList
++          experiences={
++            experiencesQuery.data?.pages.flatMap((page) => page.experiences) ??
++            []
++          }
++          isLoading={
++            experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
++          }
++          noExperiencesMessage={
++            !!search.q ? "No experiences found" : "Search to find experiences"
++          }
++        />
++      </InfiniteScroll>
++    </main>
++  );
++}

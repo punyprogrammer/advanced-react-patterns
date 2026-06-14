@@ -1,0 +1,189 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+index bc901b2..ad137dc 100644
+--- a/client/src/features/comments/components/CommentCard.tsx
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -1,16 +1,27 @@
++import { useState } from "react";
++
++import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
+ 
+ import { CommentForList } from "../types";
++import { CommentEditForm } from "./CommentEditForm";
+ 
+ type CommentCardProps = {
+   comment: CommentForList;
+ };
+ 
+ export function CommentCard({ comment }: CommentCardProps) {
++  const [isEditing, setIsEditing] = useState(false);
++
++  if (isEditing) {
++    return <CommentEditForm comment={comment} setIsEditing={setIsEditing} />;
++  }
++
+   return (
+     <Card className="space-y-4">
+       <CommentCardHeader comment={comment} />
+       <CommentCardContent comment={comment} />
++      <CommentCardButtons setIsEditing={setIsEditing} />
+     </Card>
+   );
+ }
+@@ -33,3 +44,17 @@ type CommentCardContentProps = Pick<CommentCardProps, "comment">;
+ function CommentCardContent({ comment }: CommentCardContentProps) {
+   return <p>{comment.content}</p>;
+ }
++
++type CommentCardButtonsProps = {
++  setIsEditing: (value: boolean) => void;
++};
++
++function CommentCardButtons({ setIsEditing }: CommentCardButtonsProps) {
++  return (
++    <div className="flex gap-4">
++      <Button variant="link" onClick={() => setIsEditing(true)}>
++        Edit
++      </Button>
++    </div>
++  );
++}
+diff --git a/client/src/features/comments/components/CommentEditForm.tsx b/client/src/features/comments/components/CommentEditForm.tsx
+new file mode 100644
+index 0000000..e193d17
+--- /dev/null
++++ b/client/src/features/comments/components/CommentEditForm.tsx
+@@ -0,0 +1,101 @@
++import { Comment } from "@advanced-react/server/database/schema";
++import { commentValidationSchema } from "@advanced-react/shared/schema/comment";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { useForm } from "react-hook-form";
++import { z } from "zod";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import Card from "@/features/shared/components/ui/Card";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import { TextArea } from "@/features/shared/components/ui/TextArea";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { trpc } from "@/trpc";
++
++type CommentEditFormData = z.infer<typeof commentValidationSchema>;
++
++type CommentEditFormProps = {
++  comment: Comment;
++  setIsEditing: (value: boolean) => void;
++};
++
++export function CommentEditForm({
++  comment,
++  setIsEditing,
++}: CommentEditFormProps) {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const form = useForm<CommentEditFormData>({
++    resolver: zodResolver(commentValidationSchema),
++    defaultValues: {
++      content: comment.content,
++    },
++  });
++
++  const editMutation = trpc.comments.edit.useMutation({
++    onSuccess: async ({ experienceId }) => {
++      await utils.comments.byExperienceId.invalidate({
++        experienceId,
++      });
++
++      setIsEditing(false);
++
++      toast({
++        title: "Comment edited successfully",
++      });
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to edit comment",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const handleSubmit = form.handleSubmit((data) => {
++    editMutation.mutate({
++      id: comment.id,
++      content: data.content,
++    });
++  });
++
++  return (
++    <Form {...form}>
++      <Card>
++        <form onSubmit={handleSubmit} className="space-y-2">
++          <FormField
++            control={form.control}
++            name="content"
++            render={({ field }) => (
++              <FormItem>
++                <FormControl>
++                  <TextArea {...field} rows={4} />
++                </FormControl>
++                <FormMessage />
++              </FormItem>
++            )}
++          />
++          <div className="flex gap-4">
++            <Button type="submit" disabled={editMutation.isPending}>
++              {editMutation.isPending ? "Saving..." : "Save"}
++            </Button>
++            <Button
++              variant="link"
++              onClick={() => setIsEditing(false)}
++              disabled={editMutation.isPending}
++            >
++              Cancel
++            </Button>
++          </div>
++        </form>
++      </Card>
++    </Form>
++  );
++}
+diff --git a/server/features/comment/router.ts b/server/features/comment/router.ts
+index c367c25..264a8d1 100644
+--- a/server/features/comment/router.ts
++++ b/server/features/comment/router.ts
+@@ -127,7 +127,7 @@ export const commentRouter = router({
+       return comment[0];
+     }),
+ 
+-  edit: protectedProcedure
++  edit: publicProcedure
+     .input(
+       z.object({
+         id: commentSelectSchema.shape.id,
+@@ -135,6 +135,9 @@ export const commentRouter = router({
+       }),
+     )
+     .mutation(async ({ ctx, input }) => {
++      // TODO: Remove this once we have a real user
++      const userId = 1;
++
+       const comment = await db.query.commentsTable.findFirst({
+         where: eq(commentsTable.id, input.id),
+       });
+@@ -146,7 +149,7 @@ export const commentRouter = router({
+         });
+       }
+ 
+-      if (comment.userId !== ctx.user.id) {
++      if (comment.userId !== userId) {
+         throw new TRPCError({
+           code: "FORBIDDEN",
+           message: "You can only edit your own comments",

@@ -1,0 +1,295 @@
+diff --git a/client/src/features/auth/components/LoginForm.tsx b/client/src/features/auth/components/LoginForm.tsx
+index 946c6e3..49f740f 100644
+--- a/client/src/features/auth/components/LoginForm.tsx
++++ b/client/src/features/auth/components/LoginForm.tsx
+@@ -13,6 +13,7 @@ import {
+   FormMessage,
+ } from "@/features/shared/components/ui/Form";
+ import Input from "@/features/shared/components/ui/Input";
++import Link from "@/features/shared/components/ui/Link";
+ import { useToast } from "@/features/shared/hooks/useToast";
+ import { router, trpc } from "@/router";
+ 
+@@ -94,6 +95,11 @@ export function LoginForm() {
+         >
+           {loginMutation.isPending ? "Logging in..." : "Login"}
+         </Button>
++        <div className="flex justify-center">
++          <Link to="/register" variant="ghost">
++            Don't have an account? Register
++          </Link>
++        </div>
+       </form>
+     </Form>
+   );
+diff --git a/client/src/features/auth/components/RegisterForm.tsx b/client/src/features/auth/components/RegisterForm.tsx
+new file mode 100644
+index 0000000..9eccb81
+--- /dev/null
++++ b/client/src/features/auth/components/RegisterForm.tsx
+@@ -0,0 +1,120 @@
++import { userCredentialsSchema } from "@advanced-react/shared/schema/auth";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { useForm } from "react-hook-form";
++import { z } from "zod";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormLabel,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import Input from "@/features/shared/components/ui/Input";
++import Link from "@/features/shared/components/ui/Link";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { router, trpc } from "@/router";
++
++const registerCredentialsSchema = userCredentialsSchema;
++
++type RegisterFormData = z.infer<typeof registerCredentialsSchema>;
++
++export function RegisterForm() {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const form = useForm<RegisterFormData>({
++    resolver: zodResolver(registerCredentialsSchema),
++    defaultValues: {
++      name: "",
++      email: "",
++      password: "",
++    },
++  });
++
++  const registerMutation = trpc.auth.register.useMutation({
++    onSuccess: async () => {
++      await utils.auth.currentUser.invalidate();
++
++      router.navigate({ to: "/" });
++
++      toast({
++        title: "Registered",
++        description: "You have been registered",
++      });
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to register",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const handleSubmit = form.handleSubmit((data) => {
++    registerMutation.mutate(data);
++  });
++
++  return (
++    <Form {...form}>
++      <form onSubmit={handleSubmit} className="space-y-4">
++        <FormField
++          control={form.control}
++          name="name"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Name</FormLabel>
++              <FormControl>
++                <Input {...field} placeholder="John Doe" />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
++        <FormField
++          control={form.control}
++          name="email"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Email</FormLabel>
++              <FormControl>
++                <Input {...field} type="email" placeholder="dev@example.com" />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
++        <FormField
++          control={form.control}
++          name="password"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Password</FormLabel>
++              <FormControl>
++                <Input {...field} type="password" placeholder="********" />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++        <Button
++          type="submit"
++          className="w-full"
++          disabled={registerMutation.isPending}
++        >
++          {registerMutation.isPending ? "Registering..." : "Register"}
++        </Button>
++        <div className="flex justify-center">
++          <Link to="/login" variant="ghost">
++            Already have an account? Login
++          </Link>
++        </div>
++      </form>
++    </Form>
++  );
++}
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 13ab6f3..19179fa 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -13,6 +13,7 @@
+ import { Route as rootRoute } from './routes/__root'
+ import { Route as SettingsImport } from './routes/settings'
+ import { Route as SearchImport } from './routes/search'
++import { Route as RegisterImport } from './routes/register'
+ import { Route as LoginImport } from './routes/login'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as UsersUserIdImport } from './routes/users/$userId'
+@@ -32,6 +33,12 @@ const SearchRoute = SearchImport.update({
+   getParentRoute: () => rootRoute,
+ } as any)
+ 
++const RegisterRoute = RegisterImport.update({
++  id: '/register',
++  path: '/register',
++  getParentRoute: () => rootRoute,
++} as any)
++
+ const LoginRoute = LoginImport.update({
+   id: '/login',
+   path: '/login',
+@@ -75,6 +82,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof LoginImport
+       parentRoute: typeof rootRoute
+     }
++    '/register': {
++      id: '/register'
++      path: '/register'
++      fullPath: '/register'
++      preLoaderRoute: typeof RegisterImport
++      parentRoute: typeof rootRoute
++    }
+     '/search': {
+       id: '/search'
+       path: '/search'
+@@ -111,6 +125,7 @@ declare module '@tanstack/react-router' {
+ export interface FileRoutesByFullPath {
+   '/': typeof IndexRoute
+   '/login': typeof LoginRoute
++  '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
+@@ -120,6 +135,7 @@ export interface FileRoutesByFullPath {
+ export interface FileRoutesByTo {
+   '/': typeof IndexRoute
+   '/login': typeof LoginRoute
++  '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
+@@ -130,6 +146,7 @@ export interface FileRoutesById {
+   __root__: typeof rootRoute
+   '/': typeof IndexRoute
+   '/login': typeof LoginRoute
++  '/register': typeof RegisterRoute
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
+@@ -141,6 +158,7 @@ export interface FileRouteTypes {
+   fullPaths:
+     | '/'
+     | '/login'
++    | '/register'
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
+@@ -149,6 +167,7 @@ export interface FileRouteTypes {
+   to:
+     | '/'
+     | '/login'
++    | '/register'
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
+@@ -157,6 +176,7 @@ export interface FileRouteTypes {
+     | '__root__'
+     | '/'
+     | '/login'
++    | '/register'
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
+@@ -167,6 +187,7 @@ export interface FileRouteTypes {
+ export interface RootRouteChildren {
+   IndexRoute: typeof IndexRoute
+   LoginRoute: typeof LoginRoute
++  RegisterRoute: typeof RegisterRoute
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
+   UsersUserIdRoute: typeof UsersUserIdRoute
+@@ -176,6 +197,7 @@ export interface RootRouteChildren {
+ const rootRouteChildren: RootRouteChildren = {
+   IndexRoute: IndexRoute,
+   LoginRoute: LoginRoute,
++  RegisterRoute: RegisterRoute,
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
+   UsersUserIdRoute: UsersUserIdRoute,
+@@ -194,6 +216,7 @@ export const routeTree = rootRoute
+       "children": [
+         "/",
+         "/login",
++        "/register",
+         "/search",
+         "/settings",
+         "/users/$userId",
+@@ -206,6 +229,9 @@ export const routeTree = rootRoute
+     "/login": {
+       "filePath": "login.tsx"
+     },
++    "/register": {
++      "filePath": "register.tsx"
++    },
+     "/search": {
+       "filePath": "search.tsx"
+     },
+diff --git a/client/src/routes/register.tsx b/client/src/routes/register.tsx
+new file mode 100644
+index 0000000..718ae23
+--- /dev/null
++++ b/client/src/routes/register.tsx
+@@ -0,0 +1,18 @@
++import { createFileRoute } from "@tanstack/react-router";
++
++import { RegisterForm } from "@/features/auth/components/RegisterForm";
++import Card from "@/features/shared/components/ui/Card";
++
++export const Route = createFileRoute("/register")({
++  component: RegisterPage,
++});
++
++function RegisterPage() {
++  return (
++    <main>
++      <Card>
++        <RegisterForm />
++      </Card>
++    </main>
++  );
++}

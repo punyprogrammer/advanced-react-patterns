@@ -1,0 +1,239 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+index 20f1735..12b57c0 100644
+--- a/client/src/features/comments/components/CommentCard.tsx
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -18,6 +18,7 @@ import { trpc } from "@/router";
+ 
+ import { CommentForList, CommentOptimistic } from "../types";
+ import { CommentEditForm } from "./CommentEditForm";
++import { CommentLikeButton } from "./CommentLikeButton";
+ 
+ type CommentCardProps = {
+   comment: CommentForList;
+@@ -34,6 +35,7 @@ export function CommentCard({ comment }: CommentCardProps) {
+     <Card className="space-y-4">
+       <CommentCardHeader comment={comment} />
+       <CommentCardContent comment={comment} />
++      <CommentCardMetricButtons comment={comment} />
+       <CommentCardButtons comment={comment} setIsEditing={setIsEditing} />
+     </Card>
+   );
+@@ -60,6 +62,19 @@ function CommentCardContent({ comment }: CommentCardContentProps) {
+   return <p>{comment.content}</p>;
+ }
+ 
++type CommentCardMetricButtonsProps = Pick<CommentCardProps, "comment">;
++
++function CommentCardMetricButtons({ comment }: CommentCardMetricButtonsProps) {
++  return (
++    <CommentLikeButton
++      commentId={comment.id}
++      isLiked={comment.isLiked}
++      likesCount={comment.likesCount}
++      disabled={(comment as CommentOptimistic).optimistic}
++    />
++  );
++}
++
+ type CommentCardButtonsProps = Pick<CommentCardProps, "comment"> & {
+   setIsEditing: (value: boolean) => void;
+ };
+diff --git a/client/src/features/comments/components/CommentCreateForm.tsx b/client/src/features/comments/components/CommentCreateForm.tsx
+index 79c01b8..85c1014 100644
+--- a/client/src/features/comments/components/CommentCreateForm.tsx
++++ b/client/src/features/comments/components/CommentCreateForm.tsx
+@@ -69,13 +69,14 @@ export function CommentCreateForm({ experience }: CommentCreateFormProps) {
+         experience,
+         userId: currentUser.id,
+         user: currentUser,
++        isLiked: false,
++        likesCount: 0,
+         createdAt: new Date().toISOString(),
+         updatedAt: new Date().toISOString(),
+       };
+ 
+       utils.comments.byExperienceId.setData(
+         { experienceId: experience.id },
+-        // @ts-expect-error - TODO: Fix when implementing liking comments
+         (oldData) => {
+           if (!oldData) {
+             return;
+diff --git a/client/src/features/comments/components/CommentLikeButton.tsx b/client/src/features/comments/components/CommentLikeButton.tsx
+new file mode 100644
+index 0000000..dc6c237
+--- /dev/null
++++ b/client/src/features/comments/components/CommentLikeButton.tsx
+@@ -0,0 +1,140 @@
++import { Comment } from "@advanced-react/server/database/schema";
++import { useParams } from "@tanstack/react-router";
++import { Heart } from "lucide-react";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import { useToast } from "@/features/shared/hooks/useToast";
++import { cn } from "@/lib/utils/cn";
++import { trpc } from "@/router";
++
++type CommentLikeButtonProps = {
++  commentId: Comment["id"];
++  isLiked: boolean;
++  likesCount: number;
++  disabled?: boolean;
++};
++
++export function CommentLikeButton({
++  commentId,
++  isLiked,
++  likesCount,
++  disabled = false,
++}: CommentLikeButtonProps) {
++  const utils = trpc.useUtils();
++  const { toast } = useToast();
++
++  const { experienceId } = useParams({ strict: false });
++
++  const likeMutation = trpc.comments.like.useMutation({
++    onMutate: async ({ id }) => {
++      if (!experienceId) {
++        return;
++      }
++
++      await utils.comments.byExperienceId.cancel({ experienceId });
++
++      const previousData = {
++        byExperienceId: utils.comments.byExperienceId.getData({
++          experienceId,
++        }),
++      };
++
++      utils.comments.byExperienceId.setData({ experienceId }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return oldData.map((comment) =>
++          comment.id === id
++            ? { ...comment, isLiked: true, likesCount: comment.likesCount + 1 }
++            : comment,
++        );
++      });
++
++      return { previousData };
++    },
++    onError: (error, _, context) => {
++      if (!experienceId) {
++        return;
++      }
++
++      utils.comments.byExperienceId.setData(
++        { experienceId },
++        context?.previousData.byExperienceId,
++      );
++
++      toast({
++        title: "Failed to like comment",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  const unlikeMutation = trpc.comments.unlike.useMutation({
++    onMutate: async ({ id }) => {
++      if (!experienceId) {
++        return;
++      }
++
++      await utils.comments.byExperienceId.cancel({ experienceId });
++
++      const previousData = {
++        byExperienceId: utils.comments.byExperienceId.getData({
++          experienceId,
++        }),
++      };
++
++      utils.comments.byExperienceId.setData({ experienceId }, (oldData) => {
++        if (!oldData) {
++          return;
++        }
++
++        return oldData.map((comment) =>
++          comment.id === id
++            ? {
++                ...comment,
++                isLiked: false,
++                likesCount: Math.max(0, comment.likesCount - 1),
++              }
++            : comment,
++        );
++      });
++
++      return { previousData };
++    },
++    onError: (error, _, context) => {
++      if (!experienceId) {
++        return;
++      }
++
++      utils.comments.byExperienceId.setData(
++        { experienceId },
++        context?.previousData.byExperienceId,
++      );
++
++      toast({
++        title: "Failed to unlike comment",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  return (
++    <Button
++      variant="link"
++      onClick={() =>
++        isLiked
++          ? unlikeMutation.mutate({ id: commentId })
++          : likeMutation.mutate({ id: commentId })
++      }
++      disabled={likeMutation.isPending || unlikeMutation.isPending || disabled}
++    >
++      <Heart
++        className={cn("h-5 w-5", isLiked && "fill-red-500 text-red-500")}
++      />
++      {likesCount}
++    </Button>
++  );
++}
+diff --git a/client/src/features/comments/types.ts b/client/src/features/comments/types.ts
+index 0e21f25..9ff6d97 100644
+--- a/client/src/features/comments/types.ts
++++ b/client/src/features/comments/types.ts
+@@ -8,13 +8,26 @@ type CommentWithUser = Comment & {
+   user: User;
+ };
+ 
++type CommentWithUserContext = Comment & {
++  isLiked: boolean;
++};
++
++type CommentWithLikesCount = Comment & {
++  likesCount: number;
++};
++
+ type CommentWithExperience = Comment & {
+   experience: Experience;
+ };
+ 
+-export type CommentForList = CommentWithUser & CommentWithExperience;
++export type CommentForList = CommentWithUser &
++  CommentWithExperience &
++  CommentWithUserContext &
++  CommentWithLikesCount;
+ 
+ export type CommentOptimistic = CommentWithUser &
+-  CommentWithExperience & {
++  CommentWithExperience &
++  CommentWithUserContext &
++  CommentWithLikesCount & {
+     optimistic: true;
+   };

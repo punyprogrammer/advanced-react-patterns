@@ -1,0 +1,498 @@
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index 570b5c8..07e2c94 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -1,5 +1,6 @@
+ import { LinkIcon, MessageSquare } from "lucide-react";
+ 
++import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
+ import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
+@@ -22,6 +23,7 @@ export function ExperienceCard({ experience }: ExperienceCardProps) {
+           <ExperienceCardContent experience={experience} />
+           <ExperienceCardMeta experience={experience} />
+           <ExperienceCardMetricButtons experience={experience} />
++          <ExperienceCardActionButtons experience={experience} />
+         </div>
+       </div>
+     </Card>
+@@ -129,3 +131,38 @@ function ExperienceCardMetricButtons({
+     </div>
+   );
+ }
++
++type ExperienceCardActionButtonsProps = Pick<ExperienceCardProps, "experience">;
++
++function ExperienceCardActionButtons({
++  experience,
++}: ExperienceCardActionButtonsProps) {
++  const { currentUser } = useCurrentUser();
++
++  const isPostOwner = currentUser?.id === experience.userId;
++
++  if (isPostOwner) {
++    return <ExperienceCardOwnerButtons experience={experience} />;
++  }
++
++  return null;
++}
++
++type ExperienceCardOwnerButtonsProps = Pick<ExperienceCardProps, "experience">;
++
++function ExperienceCardOwnerButtons({
++  experience,
++}: ExperienceCardOwnerButtonsProps) {
++  return (
++    <div className="flex gap-4">
++      <Button asChild variant="link">
++        <Link
++          to="/experiences/$experienceId/edit"
++          params={{ experienceId: experience.id }}
++        >
++          Edit
++        </Link>
++      </Button>
++    </div>
++  );
++}
+diff --git a/client/src/features/experiences/components/ExperienceDetails.tsx b/client/src/features/experiences/components/ExperienceDetails.tsx
+index 3590ac0..2965e78 100644
+--- a/client/src/features/experiences/components/ExperienceDetails.tsx
++++ b/client/src/features/experiences/components/ExperienceDetails.tsx
+@@ -1,6 +1,9 @@
+ import { LinkIcon } from "lucide-react";
+ 
++import { useCurrentUser } from "@/features/auth/hooks/useCurrentUser";
++import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
++import Link from "@/features/shared/components/ui/Link";
+ 
+ import { ExperienceForDetails } from "../types";
+ 
+@@ -16,6 +19,7 @@ export function ExperienceDetails({ experience }: ExperienceDetailsProps) {
+         <ExperienceDetailsHeader experience={experience} />
+         <ExperienceDetailsContent experience={experience} />
+         <ExperienceDetailsMeta experience={experience} />
++        <ExperienceDetailsActionButtons experience={experience} />
+       </div>
+     </Card>
+   );
+@@ -86,3 +90,40 @@ function ExperienceDetailsMeta({ experience }: ExperienceDetailsMetaProps) {
+     </div>
+   );
+ }
++
++type ExperienceDetailsActionButtonsProps = Pick<
++  ExperienceDetailsProps,
++  "experience"
++>;
++
++function ExperienceDetailsActionButtons({
++  experience,
++}: ExperienceDetailsActionButtonsProps) {
++  const { currentUser } = useCurrentUser();
++
++  const isPostOwner = currentUser?.id === experience.userId;
++
++  if (isPostOwner) {
++    return <ExperienceOwnerButtons experience={experience} />;
++  }
++
++  return null;
++}
++
++type ExperienceOwnerButtonsProps = Pick<ExperienceDetailsProps, "experience">;
++
++function ExperienceOwnerButtons({ experience }: ExperienceOwnerButtonsProps) {
++  return (
++    <div className="flex items-center gap-4">
++      <Button variant="outline" asChild>
++        <Link
++          variant="ghost"
++          to="/experiences/$experienceId/edit"
++          params={{ experienceId: experience.id }}
++        >
++          Edit
++        </Link>
++      </Button>
++    </div>
++  );
++}
+diff --git a/client/src/features/experiences/components/ExperienceForm.tsx b/client/src/features/experiences/components/ExperienceForm.tsx
+new file mode 100644
+index 0000000..33bfa23
+--- /dev/null
++++ b/client/src/features/experiences/components/ExperienceForm.tsx
+@@ -0,0 +1,130 @@
++import { Experience } from "@advanced-react/server/database/schema";
++import { experienceValidationSchema } from "@advanced-react/shared/schema/experience";
++import { zodResolver } from "@hookform/resolvers/zod";
++import { useForm } from "react-hook-form";
++import { z } from "zod";
++
++import { Button } from "@/features/shared/components/ui/Button";
++import {
++  Form,
++  FormControl,
++  FormField,
++  FormItem,
++  FormLabel,
++  FormMessage,
++} from "@/features/shared/components/ui/Form";
++import Input from "@/features/shared/components/ui/Input";
++import { TextArea } from "@/features/shared/components/ui/TextArea";
++
++import { useExperienceMutations } from "../hooks/useExperienceMutations";
++
++type ExperienceFormData = z.infer<typeof experienceValidationSchema>;
++
++type ExperienceFormProps = {
++  experience: Experience;
++  onSuccess?: (id: Experience["id"]) => void;
++  onCancel?: (id: Experience["id"]) => void;
++};
++
++export function ExperienceForm({
++  experience,
++  onSuccess,
++  onCancel,
++}: ExperienceFormProps) {
++  const form = useForm<ExperienceFormData>({
++    resolver: zodResolver(experienceValidationSchema),
++    defaultValues: {
++      id: experience.id,
++      title: experience.title,
++      content: experience.content,
++      url: experience.url,
++      scheduledAt: experience.scheduledAt,
++      location: experience.location
++        ? JSON.parse(experience.location)
++        : undefined,
++    },
++  });
++
++  const { editMutation } = useExperienceMutations({
++    edit: {
++      onSuccess,
++    },
++  });
++
++  const handleSubmit = form.handleSubmit((data) => {
++    const formData = new FormData();
++
++    for (const [key, value] of Object.entries(data)) {
++      if (value !== undefined && value !== null) {
++        if (key === "location") {
++          formData.append(key, JSON.stringify(value));
++        } else {
++          formData.append(key, value as string | Blob);
++        }
++      }
++    }
++
++    editMutation.mutate(formData);
++  });
++
++  return (
++    <Form {...form}>
++      <form onSubmit={handleSubmit} className="space-y-4">
++        <FormField
++          control={form.control}
++          name="title"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Title</FormLabel>
++              <FormControl>
++                <Input {...field} />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
++        <FormField
++          control={form.control}
++          name="content"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Content</FormLabel>
++              <FormControl>
++                <TextArea {...field} rows={4} />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
++        <FormField
++          control={form.control}
++          name="url"
++          render={({ field }) => (
++            <FormItem>
++              <FormLabel>Link</FormLabel>
++              <FormControl>
++                <Input {...field} value={field.value ?? ""} />
++              </FormControl>
++              <FormMessage />
++            </FormItem>
++          )}
++        />
++
++        <div className="flex gap-2">
++          <Button type="submit" disabled={editMutation.isPending}>
++            {editMutation.isPending ? "Saving..." : "Save"}
++          </Button>
++          <Button
++            type="button"
++            variant="outline"
++            onClick={() => onCancel?.(experience.id)}
++          >
++            Cancel
++          </Button>
++        </div>
++      </form>
++    </Form>
++  );
++}
+diff --git a/client/src/features/experiences/hooks/useExperienceMutations.ts b/client/src/features/experiences/hooks/useExperienceMutations.ts
+new file mode 100644
+index 0000000..1ec40a7
+--- /dev/null
++++ b/client/src/features/experiences/hooks/useExperienceMutations.ts
+@@ -0,0 +1,41 @@
++import { Experience } from "@advanced-react/server/database/schema";
++
++import { useToast } from "@/features/shared/hooks/useToast";
++import { trpc } from "@/router";
++
++type ExperienceMutationsOptions = {
++  edit?: {
++    onSuccess?: (id: Experience["id"]) => void;
++  };
++};
++
++export function useExperienceMutations(
++  options: ExperienceMutationsOptions = {},
++) {
++  const { toast } = useToast();
++  const utils = trpc.useUtils();
++
++  const editMutation = trpc.experiences.edit.useMutation({
++    onSuccess: async ({ id }) => {
++      await utils.experiences.byId.invalidate({ id });
++
++      toast({
++        title: "Experience updated",
++        description: "Your experience has been updated",
++      });
++
++      options.edit?.onSuccess?.(id);
++    },
++    onError: (error) => {
++      toast({
++        title: "Failed to edit experience",
++        description: error.message,
++        variant: "destructive",
++      });
++    },
++  });
++
++  return {
++    editMutation,
++  };
++}
+diff --git a/client/src/routeTree.gen.ts b/client/src/routeTree.gen.ts
+index 19179fa..51d0cb3 100644
+--- a/client/src/routeTree.gen.ts
++++ b/client/src/routeTree.gen.ts
+@@ -18,6 +18,7 @@ import { Route as LoginImport } from './routes/login'
+ import { Route as IndexImport } from './routes/index'
+ import { Route as UsersUserIdImport } from './routes/users/$userId'
+ import { Route as ExperiencesExperienceIdIndexImport } from './routes/experiences/$experienceId/index'
++import { Route as ExperiencesExperienceIdEditImport } from './routes/experiences/$experienceId/edit'
+ 
+ // Create/Update Routes
+ 
+@@ -64,6 +65,13 @@ const ExperiencesExperienceIdIndexRoute =
+     getParentRoute: () => rootRoute,
+   } as any)
+ 
++const ExperiencesExperienceIdEditRoute =
++  ExperiencesExperienceIdEditImport.update({
++    id: '/experiences/$experienceId/edit',
++    path: '/experiences/$experienceId/edit',
++    getParentRoute: () => rootRoute,
++  } as any)
++
+ // Populate the FileRoutesByPath interface
+ 
+ declare module '@tanstack/react-router' {
+@@ -110,6 +118,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof UsersUserIdImport
+       parentRoute: typeof rootRoute
+     }
++    '/experiences/$experienceId/edit': {
++      id: '/experiences/$experienceId/edit'
++      path: '/experiences/$experienceId/edit'
++      fullPath: '/experiences/$experienceId/edit'
++      preLoaderRoute: typeof ExperiencesExperienceIdEditImport
++      parentRoute: typeof rootRoute
++    }
+     '/experiences/$experienceId/': {
+       id: '/experiences/$experienceId/'
+       path: '/experiences/$experienceId'
+@@ -129,6 +144,7 @@ export interface FileRoutesByFullPath {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+@@ -139,6 +155,7 @@ export interface FileRoutesByTo {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+@@ -150,6 +167,7 @@ export interface FileRoutesById {
+   '/search': typeof SearchRoute
+   '/settings': typeof SettingsRoute
+   '/users/$userId': typeof UsersUserIdRoute
++  '/experiences/$experienceId/edit': typeof ExperiencesExperienceIdEditRoute
+   '/experiences/$experienceId/': typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+@@ -162,6 +180,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId'
+   fileRoutesByTo: FileRoutesByTo
+   to:
+@@ -171,6 +190,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId'
+   id:
+     | '__root__'
+@@ -180,6 +200,7 @@ export interface FileRouteTypes {
+     | '/search'
+     | '/settings'
+     | '/users/$userId'
++    | '/experiences/$experienceId/edit'
+     | '/experiences/$experienceId/'
+   fileRoutesById: FileRoutesById
+ }
+@@ -191,6 +212,7 @@ export interface RootRouteChildren {
+   SearchRoute: typeof SearchRoute
+   SettingsRoute: typeof SettingsRoute
+   UsersUserIdRoute: typeof UsersUserIdRoute
++  ExperiencesExperienceIdEditRoute: typeof ExperiencesExperienceIdEditRoute
+   ExperiencesExperienceIdIndexRoute: typeof ExperiencesExperienceIdIndexRoute
+ }
+ 
+@@ -201,6 +223,7 @@ const rootRouteChildren: RootRouteChildren = {
+   SearchRoute: SearchRoute,
+   SettingsRoute: SettingsRoute,
+   UsersUserIdRoute: UsersUserIdRoute,
++  ExperiencesExperienceIdEditRoute: ExperiencesExperienceIdEditRoute,
+   ExperiencesExperienceIdIndexRoute: ExperiencesExperienceIdIndexRoute,
+ }
+ 
+@@ -220,6 +243,7 @@ export const routeTree = rootRoute
+         "/search",
+         "/settings",
+         "/users/$userId",
++        "/experiences/$experienceId/edit",
+         "/experiences/$experienceId/"
+       ]
+     },
+@@ -241,6 +265,9 @@ export const routeTree = rootRoute
+     "/users/$userId": {
+       "filePath": "users/$userId.tsx"
+     },
++    "/experiences/$experienceId/edit": {
++      "filePath": "experiences/$experienceId/edit.tsx"
++    },
+     "/experiences/$experienceId/": {
+       "filePath": "experiences/$experienceId/index.tsx"
+     }
+diff --git a/client/src/routes/experiences/$experienceId/edit.tsx b/client/src/routes/experiences/$experienceId/edit.tsx
+new file mode 100644
+index 0000000..86a34a7
+--- /dev/null
++++ b/client/src/routes/experiences/$experienceId/edit.tsx
+@@ -0,0 +1,66 @@
++import { Experience } from "@advanced-react/server/database/schema";
++import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
++import { z } from "zod";
++
++import { ExperienceForm } from "@/features/experiences/components/ExperienceForm";
++import Card from "@/features/shared/components/ui/Card";
++import { isTRPCClientError, router, trpc } from "@/router";
++
++export const Route = createFileRoute("/experiences/$experienceId/edit")({
++  params: {
++    parse: (params) => ({
++      experienceId: z.coerce.number().parse(params.experienceId),
++    }),
++  },
++  loader: async ({ params, context: { trpcQueryUtils } }) => {
++    const { currentUser } = await trpcQueryUtils.auth.currentUser.ensureData();
++
++    try {
++      const experience = await trpcQueryUtils.experiences.byId.ensureData({
++        id: params.experienceId,
++      });
++
++      if (!currentUser || currentUser.id !== experience.userId) {
++        throw redirect({
++          to: "/experiences/$experienceId",
++          params: { experienceId: params.experienceId },
++        });
++      }
++    } catch (error) {
++      if (isTRPCClientError(error) && error.data?.code === "NOT_FOUND") {
++        throw notFound();
++      }
++
++      throw error;
++    }
++  },
++  component: ExperienceEditPage,
++});
++
++function ExperienceEditPage() {
++  const { experienceId } = Route.useParams();
++
++  const [experience] = trpc.experiences.byId.useSuspenseQuery({
++    id: experienceId,
++  });
++
++  function navigateToExperience(id: Experience["id"]) {
++    router.navigate({
++      to: "/experiences/$experienceId",
++      params: { experienceId: id },
++    });
++  }
++
++  return (
++    <main className="space-y-4">
++      <h1 className="text-2xl font-bold">Edit Experience</h1>
++      <Card>
++        <ExperienceForm
++          experience={experience}
++          onSuccess={navigateToExperience}
++          onCancel={navigateToExperience}
++        />
++      </Card>
++    </main>
++  );
++}

@@ -1,0 +1,117 @@
+diff --git a/client/src/features/comments/components/CommentsSection.tsx b/client/src/features/comments/components/CommentsSection.tsx
+index 48d82b3..18327c5 100644
+--- a/client/src/features/comments/components/CommentsSection.tsx
++++ b/client/src/features/comments/components/CommentsSection.tsx
+@@ -1,5 +1,6 @@
+ import { Experience } from "@advanced-react/server/features/experience/models";
+ 
++import { ErrorComponent } from "@/features/shared/components/ErrorComponent";
+ import { trpc } from "@/router";
+ 
+ import { CommentCreateForm } from "./CommentCreateForm";
+@@ -22,7 +23,7 @@ export function CommentsSection({
+   );
+ 
+   if (commentsQuery.error) {
+-    return <div>Something went wrong</div>;
++    return <ErrorComponent />;
+   }
+ 
+   return (
+diff --git a/client/src/features/shared/components/ErrorComponent.tsx b/client/src/features/shared/components/ErrorComponent.tsx
+new file mode 100644
+index 0000000..fc0ce7c
+--- /dev/null
++++ b/client/src/features/shared/components/ErrorComponent.tsx
+@@ -0,0 +1,20 @@
++import { useRouter } from "@tanstack/react-router";
++import { AlertTriangle, RefreshCcw } from "lucide-react";
++
++import { Button } from "./ui/Button";
++import Card from "./ui/Card";
++
++export function ErrorComponent() {
++  const router = useRouter();
++
++  return (
++    <Card className="flex flex-col items-center justify-center gap-2">
++      <AlertTriangle className="h-8 w-8" />
++      <p>Something went wrong</p>
++      <Button variant="ghost" onClick={() => router.invalidate()}>
++        <RefreshCcw className="h-4 w-4" />
++        Try again
++      </Button>
++    </Card>
++  );
++}
+diff --git a/client/src/router.tsx b/client/src/router.tsx
+index 2e6dc56..3e5f487 100644
+--- a/client/src/router.tsx
++++ b/client/src/router.tsx
+@@ -7,6 +7,7 @@ import {
+   httpBatchLink,
+ } from "@trpc/react-query";
+ 
++import { ErrorComponent } from "./features/shared/components/ErrorComponent";
+ import Spinner from "./features/shared/components/ui/Spinner";
+ import { env } from "./lib/utils/env";
+ import { routeTree } from "./routeTree.gen";
+@@ -41,6 +42,7 @@ function createRouter() {
+         <Spinner />
+       </div>
+     ),
++    defaultErrorComponent: ErrorComponent,
+     Wrap: function WrapComponent({ children }) {
+       return (
+         <trpc.Provider client={trpcClient} queryClient={queryClient}>
+diff --git a/client/src/routes/experiences/$experienceId/index.tsx b/client/src/routes/experiences/$experienceId/index.tsx
+index 768ea56..491b746 100644
+--- a/client/src/routes/experiences/$experienceId/index.tsx
++++ b/client/src/routes/experiences/$experienceId/index.tsx
+@@ -1,11 +1,11 @@
+-import { createFileRoute } from '@tanstack/react-router'
+-import { z } from 'zod'
++import { createFileRoute } from "@tanstack/react-router";
++import { z } from "zod";
+ 
+-import { CommentsSection } from '@/features/comments/components/CommentsSection'
+-import { ExperienceDetails } from '@/features/experiences/components/ExperienceDetails'
+-import { trpc } from '@/router'
++import { CommentsSection } from "@/features/comments/components/CommentsSection";
++import { ExperienceDetails } from "@/features/experiences/components/ExperienceDetails";
++import { trpc } from "@/router";
+ 
+-export const Route = createFileRoute('/experiences/$experienceId/')({
++export const Route = createFileRoute("/experiences/$experienceId/")({
+   params: {
+     parse: (params) => ({
+       experienceId: z.coerce.number().parse(params.experienceId),
+@@ -14,17 +14,17 @@ export const Route = createFileRoute('/experiences/$experienceId/')({
+   loader: async ({ params, context: { trpcQueryUtils } }) => {
+     await trpcQueryUtils.experiences.byId.ensureData({
+       id: params.experienceId,
+-    })
++    });
+   },
+   component: ExperiencePage,
+-})
++});
+ 
+ function ExperiencePage() {
+-  const { experienceId } = Route.useParams()
++  const { experienceId } = Route.useParams();
+ 
+   const [experience] = trpc.experiences.byId.useSuspenseQuery({
+     id: experienceId,
+-  })
++  });
+ 
+   return (
+     <main className="space-y-4 pb-20">
+@@ -34,5 +34,5 @@ function ExperiencePage() {
+         commentsCount={experience.commentsCount}
+       />
+     </main>
+-  )
++  );
+ }

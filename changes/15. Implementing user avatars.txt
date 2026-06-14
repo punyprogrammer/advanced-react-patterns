@@ -1,0 +1,116 @@
+diff --git a/client/src/features/comments/components/CommentCard.tsx b/client/src/features/comments/components/CommentCard.tsx
+index 057fec7..cfd22ca 100644
+--- a/client/src/features/comments/components/CommentCard.tsx
++++ b/client/src/features/comments/components/CommentCard.tsx
+@@ -11,6 +11,7 @@ import {
+   DialogTrigger,
+ } from "@/features/shared/components/ui/Dialog";
+ import { useToast } from "@/features/shared/hooks/useToast";
++import { UserAvatar } from "@/features/users/components/UserAvatar";
+ import { trpc } from "@/router";
+ 
+ import { CommentForList } from "../types";
+@@ -41,7 +42,7 @@ type CommentCardHeaderProps = Pick<CommentCardProps, "comment">;
+ function CommentCardHeader({ comment }: CommentCardHeaderProps) {
+   return (
+     <div className="flex items-center gap-2">
+-      <div>{comment.user.name}</div>
++      <UserAvatar user={comment.user} />
+       <time className="text-sm text-neutral-500">
+         · {new Date(comment.createdAt).toLocaleDateString()}
+       </time>
+diff --git a/client/src/features/experiences/components/ExperienceCard.tsx b/client/src/features/experiences/components/ExperienceCard.tsx
+index aa5546a..41b1b75 100644
+--- a/client/src/features/experiences/components/ExperienceCard.tsx
++++ b/client/src/features/experiences/components/ExperienceCard.tsx
+@@ -3,6 +3,7 @@ import { LinkIcon, MessageSquare } from "lucide-react";
+ import { Button } from "@/features/shared/components/ui/Button";
+ import Card from "@/features/shared/components/ui/Card";
+ import Link from "@/features/shared/components/ui/Link";
++import { UserAvatar } from "@/features/users/components/UserAvatar";
+ 
+ import { ExperienceForList } from "../types";
+ 
+@@ -14,11 +15,14 @@ export function ExperienceCard({ experience }: ExperienceCardProps) {
+   return (
+     <Card className="overflow-hidden p-0">
+       <ExperienceCardMedia experience={experience} />
+-      <div className="w-full space-y-4 p-4">
+-        <ExperienceCardHeader experience={experience} />
+-        <ExperienceCardContent experience={experience} />
+-        <ExperienceCardMeta experience={experience} />
+-        <ExperienceCardMetricButtons experience={experience} />
++      <div className="flex items-start gap-4 p-4">
++        <ExperienceCardAvatar experience={experience} />
++        <div className="w-full space-y-4">
++          <ExperienceCardHeader experience={experience} />
++          <ExperienceCardContent experience={experience} />
++          <ExperienceCardMeta experience={experience} />
++          <ExperienceCardMetricButtons experience={experience} />
++        </div>
+       </div>
+     </Card>
+   );
+@@ -42,6 +46,12 @@ function ExperienceCardMedia({ experience }: ExperienceCardMediaProps) {
+   );
+ }
+ 
++type ExperienceCardAvatarProps = Pick<ExperienceCardProps, "experience">;
++
++function ExperienceCardAvatar({ experience }: ExperienceCardAvatarProps) {
++  return <UserAvatar user={experience.user} showName={false} />;
++}
++
+ type ExperienceCardHeaderProps = Pick<ExperienceCardProps, "experience">;
+ 
+ function ExperienceCardHeader({ experience }: ExperienceCardHeaderProps) {
+diff --git a/client/src/features/users/components/UserAvatar.tsx b/client/src/features/users/components/UserAvatar.tsx
+new file mode 100644
+index 0000000..1f97c4f
+--- /dev/null
++++ b/client/src/features/users/components/UserAvatar.tsx
+@@ -0,0 +1,44 @@
++import { User } from "@advanced-react/server/database/schema";
++
++import {
++  Avatar,
++  AvatarFallback,
++  AvatarImage,
++} from "@/features/shared/components/ui/Avatar";
++import { cn } from "@/lib/utils/cn";
++
++type UserAvatarProps = {
++  user: User;
++  showName?: boolean;
++  nameClassName?: string;
++  className?: string;
++};
++
++export function UserAvatar({
++  user,
++  showName = true,
++  nameClassName,
++  className,
++}: UserAvatarProps) {
++  return (
++    <div className={cn("flex items-center gap-2")}>
++      <Avatar className={className}>
++        <AvatarImage
++          src={user.avatarUrl ?? undefined}
++          className="object-cover"
++        />
++        <AvatarFallback>{user.name.slice(0, 2)}</AvatarFallback>
++      </Avatar>
++      {showName && (
++        <span
++          className={cn(
++            "text-neutral-600 dark:text-neutral-400",
++            nameClassName,
++          )}
++        >
++          {user.name}
++        </span>
++      )}
++    </div>
++  );
++}

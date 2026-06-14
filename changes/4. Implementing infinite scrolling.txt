@@ -1,0 +1,94 @@
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+index 554a35e..7b6060f 100644
+--- a/client/src/App.tsx
++++ b/client/src/App.tsx
+@@ -3,6 +3,7 @@ import { httpBatchLink } from "@trpc/react-query";
+ import { useState } from "react";
+ 
+ import { ExperienceList } from "./features/experiences/components/ExperienceList";
++import { InfiniteScroll } from "./features/shared/components/InfiniteScroll";
+ import Navbar from "./features/shared/components/Navbar";
+ import { ThemeProvider } from "./features/shared/components/ThemeProvider";
+ import { Toaster } from "./features/shared/components/ui/Toaster";
+@@ -50,12 +51,23 @@ export function App() {
+ }
+ 
+ function Index() {
+-  const experiencesQuery = trpc.experiences.feed.useQuery({});
++  const experiencesQuery = trpc.experiences.feed.useInfiniteQuery(
++    {},
++    {
++      getNextPageParam: (lastPage) => lastPage.nextCursor,
++    },
++  );
+ 
+   return (
+-    <ExperienceList
+-      experiences={experiencesQuery.data?.experiences ?? []}
+-      isLoading={experiencesQuery.isLoading}
+-    />
++    <InfiniteScroll onLoadMore={experiencesQuery.fetchNextPage}>
++      <ExperienceList
++        experiences={
++          experiencesQuery.data?.pages.flatMap((page) => page.experiences) ?? []
++        }
++        isLoading={
++          experiencesQuery.isLoading || experiencesQuery.isFetchingNextPage
++        }
++      />
++    </InfiniteScroll>
+   );
+ }
+diff --git a/client/src/features/shared/components/InfiniteScroll.tsx b/client/src/features/shared/components/InfiniteScroll.tsx
+new file mode 100644
+index 0000000..78a01bb
+--- /dev/null
++++ b/client/src/features/shared/components/InfiniteScroll.tsx
+@@ -0,0 +1,47 @@
++import { useEffect, useRef } from "react";
++
++type InfiniteScrollProps = {
++  children: React.ReactNode;
++  onLoadMore: () => void;
++  threshold?: number;
++};
++
++export function InfiniteScroll({
++  children,
++  onLoadMore,
++  threshold = 500,
++}: InfiniteScrollProps) {
++  const containerRef = useRef<HTMLDivElement>(null);
++
++  useEffect(() => {
++    const observer = new IntersectionObserver(
++      (entries) => {
++        const target = entries[0];
++        if (target.isIntersecting) {
++          onLoadMore();
++        }
++      },
++      {
++        rootMargin: `0px 0px ${threshold}px 0px`,
++      },
++    );
++
++    const currentContainer = containerRef.current;
++    if (currentContainer) {
++      observer.observe(currentContainer);
++    }
++
++    return () => {
++      if (currentContainer) {
++        observer.unobserve(currentContainer);
++      }
++    };
++  }, [onLoadMore, threshold]);
++
++  return (
++    <div>
++      {children}
++      <div ref={containerRef} className="h-1" />
++    </div>
++  );
++}
