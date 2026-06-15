@@ -1,0 +1,93 @@
+import Card from "@/features/shared/components/ui/Card";
+
+import { ExperienceForList } from "../types";
+import { LinkIcon, MessageSquare } from "lucide-react";
+
+type ExperienceCardProps = {
+  experience: ExperienceForList;
+};
+type ExperienceCardMediaProps = Pick<ExperienceCardProps, "experience">;
+type ExperienceCardHeaderProps = Pick<ExperienceCardProps, "experience">;
+type ExperienceCardContentProps = Pick<ExperienceCardProps, "experience">;
+type ExperienceCardMetadataProps = Pick<ExperienceCardProps, "experience">;
+export function ExperienceCard({ experience }: ExperienceCardProps) {
+  return (
+    <Card className="overflow-hidden p-0">
+      <ExperienceCardMedia experience={experience} />
+      <div className="w-full space-y-4 p-4">
+        <ExperienceCardHeader experience={experience} />
+        <ExperienceCardContent experience={experience} />
+        <ExperienceCardMetadata experience={experience} />
+        <ExperienceCardMetricButtons experience={experience}/>
+      </div>
+    </Card>
+  );
+}
+// Image renderer
+function ExperienceCardMedia({ experience }: ExperienceCardMediaProps) {
+  if (!experience.imageUrl) return null;
+  return (
+    <div className="aspect-video w-full">
+      <img
+        src={experience.imageUrl}
+        alt={experience.title}
+        className="h-full w-full object-cover"
+      />
+    </div>
+  );
+}
+// Card header
+function ExperienceCardHeader({ experience }: ExperienceCardHeaderProps) {
+  return (
+    <div>
+      <div>{experience.user.name}</div>
+      <h2 className="text-secondary-500 dark:text-primary-500 text-xl font-bold">
+        {experience.title}
+      </h2>
+    </div>
+  );
+}
+// Card content
+function ExperienceCardContent({
+  experience: { content },
+}: ExperienceCardContentProps) {
+  return <p>{content}</p>;
+}
+// Card Metadata
+function ExperienceCardMetadata({ experience }: ExperienceCardMetadataProps) {
+  return (
+    <div className="flex items-center gap-4 text-neutral-600 dark:text-neutral-400">
+      <time>{new Date(experience.scheduledAt).toLocaleString()}</time>
+      {experience.url && (
+        <div className="flex items-center gap-2">
+          <LinkIcon
+            size={16}
+            className="text-secondary-500 dark:text-primary-500"
+          />
+          <a
+            href={experience.url}
+            target="_blank"
+            className="text-secondary-500 dark:text-primary-500 hover:underline"
+          >
+            Event Details
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
+type ExperienceCardMetricButtonsProps = Pick<
+  ExperienceCardProps,
+  "experience"
+>;
+
+function ExperienceCardMetricButtons({
+  experience,
+}: ExperienceCardMetricButtonsProps) {
+  return (
+    <div className="flex items-center gap-2">
+      <MessageSquare className="h-5 w-5" />
+      <span>{experience.commentsCount}</span>
+    </div>
+  );
+}

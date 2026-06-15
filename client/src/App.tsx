@@ -7,6 +7,7 @@ import { ThemeProvider } from "./features/shared/components/ThemeProvider";
 import { Toaster } from "./features/shared/components/ui/Toaster";
 import { env } from "./lib/utils/env";
 import { trpc } from "./trpc";
+import { ExperienceList } from "./features/experiences/components/ExperienceList";
 
 export function App() {
   const [queryClient] = useState(() => new QueryClient());
@@ -38,22 +39,8 @@ export function App() {
                   </b>
                 </p>
               </header>
-              <div className="space-y-4 p-4">
-                <img
-                  src="/500w-logo.png"
-                  alt="logo"
-                  className="mx-auto h-24 w-24"
-                />
-                <div className="space-y-2">
-                  <h1 className="text-center text-2xl font-semibold">
-                    Welcome to the course!
-                    <TestConnection/>
-                  </h1>
-                  <p className="text-center text-lg text-neutral-500">
-                    You're going to build a lot of great things here. Let's get
-                    started!
-                  </p>
-                </div>
+              <div className="">
+                <Index/>
               </div>
             </div>
           </div>
@@ -63,10 +50,12 @@ export function App() {
   );
 }
 
-// Test componnet to check connection 
-function TestConnection(){
-  const {data} = trpc.experiences.byId.useQuery({"id":1});
-  console.log(data)
-  return <>{data?.title}</>
+
+function Index(){
+  const experiencesQuery  = trpc.experiences.feed.useQuery({});
+  return <ExperienceList
+  experiences={experiencesQuery.data?.experiences ?? []}
+  isLoading = {experiencesQuery.isLoading}
+  />
 
 }
